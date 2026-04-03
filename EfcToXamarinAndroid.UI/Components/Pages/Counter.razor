@@ -1,4 +1,4 @@
-﻿@page "/"
+@page "/"
 @using System.Linq
 
 @using EfcToXamarinAndroid.UI.Components.Models
@@ -519,6 +519,9 @@
         {
             // Обновляем статистику в памяти
             curentItems = GetActiveItems().ToList();
+            // Пересчитываем статистику (графики, итоги)
+            await VM.RecalculateStatisticsAsync();
+            
             if (_virtualize != null)
             {
                 await _virtualize.RefreshDataAsync();

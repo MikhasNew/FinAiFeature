@@ -1,9 +1,13 @@
 @typeparam TItem
-<div class="transaction-item @(IsSelected ? "selected" : "")" 
+<div class="transaction-item @GetNewItemClass() @(IsSelected ? "selected" : "")" 
      @onclick="HandleClick"
      @onpointerdown="StartLongPress"
      @onpointerup="CancelLongPress"
      @onpointerleave="CancelLongPress">
+    @if (IsNewItem)
+    {
+        <div class="new-item-indicator"></div>
+    }
     <div class="icon-container @GetIconContainerClass()">
         @if (IsSelected)
         {
@@ -113,6 +117,13 @@
         return infoTitleColor == "green" ? "income" : "expense";
     }
     
+    private bool IsNewItem => (Item as EfcToXamarinAndroid.UI.Components.Models.FinanceItem)?.IsNewDataItem ?? false;
+    
+    private string GetNewItemClass()
+    {
+        return IsNewItem ? "new-transaction-item" : "";
+    }
+    
     // 🚀 ShouldRender оптимизация
     private string? _prevTitle;
     private string? _prevSum;
@@ -122,12 +133,16 @@
     
     protected override bool ShouldRender()
     {
-        var currentPendingQr = (Item as EfcToXamarinAndroid.UI.Components.Models.FinanceItem)?.PendingQrCode;
+        var currentItem = Item as EfcToXamarinAndroid.UI.Components.Models.FinanceItem;
+        var currentPendingQr = currentItem?.PendingQrCode;
+        var currentIsNew = currentItem?.IsNewDataItem ?? false;
+        
         var changed = _prevTitle != ItemTitle || 
                       _prevSum != infoTitle || 
                       _prevLabel != infoLabel ||
                       _prevPendingQr != currentPendingQr ||
-                      _prevIsSelected != IsSelected;
+                      _prevIsSelected != IsSelected ||
+                      _prevIsNew != currentIsNew;
         
         if (changed)
         {
@@ -136,9 +151,11 @@
             _prevLabel = infoLabel;
             _prevPendingQr = currentPendingQr;
             _prevIsSelected = IsSelected;
+            _prevIsNew = currentIsNew;
         }
         
         return changed;
     }
+    private bool _prevIsNew;
 }
 

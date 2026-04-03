@@ -13,6 +13,31 @@ When you complete a task that involves a non-obvious fix, a change in architectu
 ## 🛠 Bug Fixes & Regressions
 *List of fixes for bugs that were difficult to diagnose or might recur.*
 
+### [2026-03-31] - SQLite Database Corruption (Error 11: Malformed Disk Image)
+- **Problem**: Database operations fail with `DbUpdateException` / `SqliteException (11): malformed disk image`. Hard reset UI dialog never appeared.
+- **Cause (Root)**: `DeleteAllItems()` had a broad `catch (Exception) { return false; }` that silently swallowed the `SqliteException`. The `ClearDatabaseAsync` caller only saw `success=false` and never reached the `HardReset` dialog. Additionally, `File.Delete()` would also fail because SQLite's connection pool keeps file handles alive even after `Dispose()`.
+- **Fix**:
+  1. Removed the `try/catch` from `DeleteAllItems()` — now propagates `SqliteException` to callers.
+  2. Broadened the catch in `ClearDatabaseAsync` to handle `SqliteException`, `DbUpdateException`, and `ex.InnerException is SqliteException`.
+  3. Added `SqliteConnection.ClearAllPools()` in `HardResetDatabase()` before `File.Delete()` to release OS-level file locks.
+  4. `HardResetDatabase()` now also deletes `.db-wal` and `.db-shm` auxiliary WAL files.
+- **Key gotcha**: Never use broad `catch (Exception) { return false; }` in repository methods that are expected to surface errors to the UI layer.
+- **Files**: `EfcToXamarinAndroid/Repository/DatesRepositorio.cs`, `EfcToXamarinAndroid.UI/ViewModels/MainViewModel.cs`
+
+
+### [2026-03-31] - New Items Not Highlighted After Import (SMS / PDF / XML)
+- **Problem**: After import, newly added transactions were not highlighted (green pulse effect absent).
+- **Cause (Root)**:
+  1. **Wrong Component**: `Counter.razor` uses `MyTItem.razor` for the list, but initial fixes were made in `MyItem.razor` (which is not used on the main screen). `MyTItem` had no highlighting logic.
+  2. **ShouldRender Blocking**: `MyTItem.razor` uses a custom `ShouldRender()` optimization that didn't track `IsNewDataItem`, preventing visual updates even after the flag was set.
+  3. **RefreshData Missing**: Some import paths (SMS/PDF) didn't call `RefreshData()`, leaving `VM.AllItems` stale.
+- **Fix**:
+  1. Implemented `IsNewItem` logic and `.new-transaction-item` / `.new-item-indicator` styles in `MyTItem.razor` and `MyTItem.razor.css`.
+  2. Updated `MyTItem.ShouldRender()` to track `IsNewDataItem`.
+  3. Added `RefreshData()` to all import methods in `MainViewModel`.
+- **Key gotcha**: Always check which component is actually being used in the `ItemsProvider` before fixing UI logic.
+- **Files**: `EfcToXamarinAndroid.UI/Components/Pages/MyTItem.razor`, `EfcToXamarinAndroid.UI/Components/Pages/MyTItem.razor.css`, `EfcToXamarinAndroid.UI/ViewModels/MainViewModel.cs`
+
 ### [2026-03-31] - Blazor Component Custom CSS Binding
 - **Problem**: The `IsNewDataItem` visualization was not showing in the UI because custom CSS classes (`new-transaction-item`) were ignored by the `<MudPaper>` component.
 - **Cause**: The standard HTML attribute `class` was used instead of the MudBlazor specific `Class` parameter.

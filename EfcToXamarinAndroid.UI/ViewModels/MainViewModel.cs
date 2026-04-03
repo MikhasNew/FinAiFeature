@@ -1,4 +1,4 @@
-﻿
+
 using EfcToXamarinAndroid.Core.Configs.ManagerCore;
 using EfcToXamarinAndroid.Core.Models;
 using EfcToXamarinAndroid.Core.Repository;
@@ -258,12 +258,21 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             await RefreshData();
         }
 
-        private async Task RefreshData() => await LoadFinanceItemsAsync();
+        private async Task RefreshData() 
+        {
+            await LoadFinanceItemsAsync();
+            // Re-apply default period if it's set to Auto to include new potentially older data
+            if (_appConfiguration?.DefaultPeriod == DisplayPeriod.Auto)
+            {
+                ApplyDefaultPeriod();
+            }
+        }
 
 
         public async Task LoadFinanceItemsAsync()
         {
             var data = DatesRepositorio.DataItems ?? [];
+            _currentFilteredList = new(); // Invalidate cache to force list refresh everywhere
 
             AllItems = data
                 .Select(item => new FinanceItem
@@ -957,24 +966,24 @@ namespace EfcToXamarinAndroid.Core.ViewModels
                 if (dataItems?.Any() == true)
                 {
                     await DatesRepositorio.AddDatas(dataItems);
+                    await RefreshData(); // Update UI and highlight new items
                 }
             }
             catch (Exception ex)
             {
-                // Здесь важна логика обработки ошибок, например, логирование
                 Console.WriteLine($"Ошибка при обработке полученного SMS: {ex.Message}");
             }
         }
 
         public async Task ProcessSmsDataAsync()
         {
-
             var smsList = await _smsReader.GetAllSmsAsync(_appConfiguration.Banks);
             var dataItems = await _dataService.ParseSmsToDataItemsAsync(smsList, _appConfiguration.Banks);
 
             if (dataItems?.Any() == true)
             {
                 await DatesRepositorio.AddDatas(dataItems);
+                await RefreshData(); // Update UI and highlight new items
             }
         }
 
@@ -987,6 +996,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
 
                 var dataItems = await _dataService.ParsePdfToDataItemsAsync(filePath, configuration.Banks);
                 await DatesRepositorio.AddDatas(dataItems);
+                await RefreshData(); // Update UI and highlight new items
 
                 await _uiService.ShowToastAsync("Файл обработан.");
             }
@@ -1097,9 +1107,30 @@ namespace EfcToXamarinAndroid.Core.ViewModels
 
             if (confirmed)
             {
-                var success = await DatesRepositorio.DeleteAllItems();
-                var message = success ? "База данных очищена." : "Произошла ошибка очистки базы данных.";
-                await _uiService.ShowToastAsync(message);
+                try 
+                {
+                    // DeleteAllItems now propagates SqliteException on corruption
+                    await DatesRepositorio.DeleteAllItems();
+                    await _uiService.ShowToastAsync("База данных очищена.");
+                }
+                catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException 
+                                        || ex is Microsoft.EntityFrameworkCore.DbUpdateException
+                                        || ex.InnerException is Microsoft.Data.Sqlite.SqliteException)
+                {
+                    // Corruption detected — offer hard reset (physical file delete)
+                    var hardConfirmed = await _uiService.ShowConfirmationDialogAsync(
+                        "Критическая ошибка БД",
+                        "База данных повреждена (malformed). Обычная очистка невозможна. Выполнить ПОЛНЫЙ сброс файла базы данных?");
+                        
+                    if (hardConfirmed)
+                    {
+                        var success = DatesRepositorio.HardResetDatabase();
+                        await _uiService.ShowToastAsync(success 
+                            ? "База данных удалена. Перезапустите приложение." 
+                            : "Ошибка удаления файла.");
+                        await RefreshData();
+                    }
+                }
             }
         }
         public async Task UpdateItemValueAsync(int id, FinanceItem item, Receipt? receipt = null, string? pendingQrCode = null)

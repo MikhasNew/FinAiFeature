@@ -1,4 +1,4 @@
-﻿using EfcToXamarinAndroid.Core;
+using EfcToXamarinAndroid.Core;
 using EfcToXamarinAndroid.Core.Configs.ManagerCore;
 using EfcToXamarinAndroid.Core.Filters;
 using EfcToXamarinAndroid.Core.Parsers;
@@ -242,23 +242,17 @@ namespace EfcToXamarinAndroid.Core.Repository
         }
         public static async Task<bool> DeleteAllItems()
         {
-            try
+            // NOTE: Do NOT wrap SqliteException here — let it propagate so callers
+            // (e.g. ClearDatabaseAsync) can offer a hard-reset path to the user.
+            using (var db = new DataItemContext(DbFullPath))
             {
-                using (var db = new DataItemContext(DbFullPath))
-                {
-                    var allItems = await db.Cats.ToListAsync();
-                    db.Cats.RemoveRange(allItems);
-                    await db.SaveChangesAsync();
-                }
-                DataItems.Clear();
-                UpdateAutLists(DataItems);
-                return true;
+                var allItems = await db.Cats.ToListAsync();
+                db.Cats.RemoveRange(allItems);
+                await db.SaveChangesAsync();
             }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine(ex.ToString());
-                return false;
-            }
+            DataItems.Clear();
+            UpdateAutLists(DataItems);
+            return true;
         }
         public static List<DataItem> GetNewDatas(List<DataItem> dataItems)
         {
@@ -515,6 +509,39 @@ namespace EfcToXamarinAndroid.Core.Repository
 
 
 
+        /// <summary>
+        /// Физическое удаление файла базы данных. 
+        /// Используется ТОЛЬКО для исправления критической ошибки коррупции 'database disk image is malformed'.
+        /// </summary>
+        public static bool HardResetDatabase()
+        {
+            try
+            {
+                // CRITICAL: Release all pooled SQLite connections first.
+                // Without this, File.Delete() fails with "file in use" even after Dispose().
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+
+                foreach (var path in new[] { DbFullPath, DbFullPath + "-wal", DbFullPath + "-shm" })
+                {
+                    if (File.Exists(path))
+                        File.Delete(path);
+                }
+                
+                DataItems.Clear();
+                Payments.Clear();
+                Deposits.Clear();
+                Cashs.Clear();
+                Unreachable.Clear();
+                UpdateAutLists(new List<DataItem>());
+                
+                return true;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"HardResetDatabase Error: {ex}");
+                return false;
+            }
+        }
         #region Filter
         public static MFilter MFilter
         {
