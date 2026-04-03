@@ -998,7 +998,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
                 await DatesRepositorio.AddDatas(dataItems);
                 await RefreshData(); // Update UI and highlight new items
 
-                await _uiService.ShowToastAsync("Файл обработан.");
+                await _uiService.ShowToastAsync($"Файл обработан. Найдено транзакций: {dataItems.Count}.");
             }
             catch (Exception ex)
             {

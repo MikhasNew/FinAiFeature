@@ -83,18 +83,18 @@
 .transaction-item.new-transaction-item {
     position: relative;
     /* Мягкий статичный градиент вместо пульсации */
-    background: linear-gradient(90deg, rgba(76, 175, 80, 0.08) 0%, transparent 25%);
+    background: linear-gradient(270deg, rgba(76, 175, 80, 0.08) 0%, transparent 25%);
     transition: background 0.3s ease;
 }
 
 .new-item-indicator {
     position: absolute;
-    left: 0;
+    right: 0;
     top: 12px;    /* Отступ сверху для легкости */
     bottom: 12px; /* Отступ снизу */
     width: 3px;   /* Тоньше */
     background: #4CAF50;
-    border-radius: 0 2px 2px 0;
+    border-radius: 2px 0 0 2px;
     z-index: 10;
     opacity: 0.8;
 }
