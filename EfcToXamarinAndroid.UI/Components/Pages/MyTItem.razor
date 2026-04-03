@@ -118,9 +118,11 @@
     }
     
     private bool IsNewItem => (Item as EfcToXamarinAndroid.UI.Components.Models.FinanceItem)?.IsNewDataItem ?? false;
+    private bool IsPotentialDuplicate => (Item as EfcToXamarinAndroid.UI.Components.Models.FinanceItem)?.IsPotentialDuplicate ?? false;
     
     private string GetNewItemClass()
     {
+        if (IsPotentialDuplicate) return "potential-duplicate";
         return IsNewItem ? "new-transaction-item" : "";
     }
     
@@ -130,19 +132,23 @@
     private string? _prevLabel;
     private string? _prevPendingQr;
     private bool _prevIsSelected;
+    private bool _prevIsNew;
+    private bool _prevIsDuplicate;
     
     protected override bool ShouldRender()
     {
         var currentItem = Item as EfcToXamarinAndroid.UI.Components.Models.FinanceItem;
         var currentPendingQr = currentItem?.PendingQrCode;
         var currentIsNew = currentItem?.IsNewDataItem ?? false;
+        var currentIsDuplicate = currentItem?.IsPotentialDuplicate ?? false;
         
         var changed = _prevTitle != ItemTitle || 
                       _prevSum != infoTitle || 
                       _prevLabel != infoLabel ||
                       _prevPendingQr != currentPendingQr ||
                       _prevIsSelected != IsSelected ||
-                      _prevIsNew != currentIsNew;
+                      _prevIsNew != currentIsNew ||
+                      _prevIsDuplicate != currentIsDuplicate;
         
         if (changed)
         {
@@ -152,10 +158,10 @@
             _prevPendingQr = currentPendingQr;
             _prevIsSelected = IsSelected;
             _prevIsNew = currentIsNew;
+            _prevIsDuplicate = currentIsDuplicate;
         }
         
         return changed;
     }
-    private bool _prevIsNew;
 }
 

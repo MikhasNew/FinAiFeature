@@ -39,6 +39,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         private string? _activeDescription;
         private string? _activeMccDescription;
         private string? _activeTag;
+        private bool _activeShowDuplicates;
 
 
         public Dictionary<int, string> MccCodes =>
@@ -155,7 +156,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         /// Применяет все фильтры одновременно.
         /// </summary>
         public void SetAdvancedFilters(DateRange? range, decimal? minAmount, decimal? maxAmount,
-                               string? description, string? mccDescription, string? tag, string? mcc = null)
+                               string? description, string? mccDescription, string? tag, string? mcc = null, bool showDuplicates = false)
         {
             _activeDateRange = range;
             _activeMinAmount = minAmount;
@@ -165,6 +166,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             _activeDescription = description;
             _activeMccDescription = mccDescription;
             _activeTag = tag;
+            _activeShowDuplicates = showDuplicates;
             IsAdvancedFilterActive = true;
 
             DataFiltred?.Invoke(this, EventArgs.Empty);
@@ -183,6 +185,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             _activeDescription = null;
             _activeMccDescription = null;
             _activeTag = null;
+            _activeShowDuplicates = false;
             
             IsAdvancedFilterActive = false;
             ApplyDefaultPeriod();
@@ -287,6 +290,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
                     UnreachableText = item.UnreachableText,
                     OperationType = item.OperacionTyp,
                     IsNewDataItem = item.IsNewDataItem,
+                    IsPotentialDuplicate = item.IsPotentialDuplicate,
                     Balance = item.Balance,
                     PendingQrCode = item.PendingQrCode
                 })
@@ -419,6 +423,20 @@ namespace EfcToXamarinAndroid.Core.ViewModels
                 // Т.к. вы разбиваете Title по пробелам в GetTags, здесь ищем вхождение слова.
                 query = query.Where(x => x.Title != null &&
                                          x.Title.Contains(_activeTag, StringComparison.OrdinalIgnoreCase));
+            }
+
+            // === ФИЛЬТР ДУБЛИКАТОВ ===
+            if (_activeShowDuplicates)
+            {
+                DatesRepositorio.SearchDuplicate();
+                query = query.Where(x => x.IsPotentialDuplicate);
+            }
+            else
+            {
+                 // Если фильтр выключен, мы можем принудительно очистить флаги, 
+                 // установленные ручным поиском, чтобы они не мешались.
+                 // Но сохраняем те, что пришли при импорте (они обычно важны до перезагрузки).
+                 // Для простоты — если фильтр ВЫКЛ, просто не фильтруем по этому полю.
             }
 
             var result = query.ToList();

@@ -1,4 +1,4 @@
-﻿
+
 using EfcToXamarinAndroid.Core;
 using System;
 using System.Collections.Generic;
@@ -22,33 +22,32 @@ namespace EfcToXamarinAndroid.Core.Parsers
             DuplicateItems = new List<DataItem>();
             foreach (var item in DataItems)
             {
-                //var duplicates = DataItems.Where(x => x.Sum == item.Sum | x.OldSum == item.Sum).Where(x =>
-                //item.Date.AddMinutes(-SearchAccuracyByMinutes) < x.Date &&
-                //item.Date.AddMinutes(-SearchAccuracyByMinutes) > x.Date).ToList();
                 if (DuplicateItems.Contains(item))
                     continue;
+
                 var duplicates = DataItems
                     .Where(x => x.Id != item.Id)
-                    .Where(x => x.Sum == item.Sum | x.OldSum == item.Sum)
-                    .Where(x => item.Date.AddMinutes(-SearchAccuracyByMinutes) < x.Date
-                    &&
-                item.Date.AddMinutes(SearchAccuracyByMinutes) > x.Date)
+                    .Where(x => x.Sum == item.Sum || x.OldSum == item.Sum)
+                    .Where(x => Math.Abs((item.Date - x.Date).TotalMinutes) <= SearchAccuracyByMinutes)
                     .ToList();
+
                 if (duplicates.Count > 0)
                 {
+                    // Помечаем всю группу как потенциальные дубликаты
+                    duplicates.ForEach(d => d.IsPotentialDuplicate = true);
+                    item.IsPotentialDuplicate = true;
+
                     DuplicateItems.AddRange(duplicates);
                     DuplicateItems.Add(item);
                 }
             }
 
-
-            SelectDuplicate();
             return DuplicateItems;
         }
 
         private void SelectDuplicate()
         {
-            DuplicateItems.ForEach(x => DataItems.FirstOrDefault(y => y.Id == x.Id).IsNewDataItem = true);
+            // Метод больше не нужен в таком виде, так как флаги ставятся в SearcDuplicates
         }
     }
 }

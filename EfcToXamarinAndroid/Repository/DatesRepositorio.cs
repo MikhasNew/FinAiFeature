@@ -256,44 +256,44 @@ namespace EfcToXamarinAndroid.Core.Repository
         }
         public static List<DataItem> GetNewDatas(List<DataItem> dataItems)
         {
-            //var stopWatch = new Stopwatch();
-            //stopWatch.Start();
-
             var newDataItems = new List<DataItem>();
 
-            if (DataItems.Count > 0)
+            foreach (var item in dataItems)
             {
-                foreach (var item in dataItems)
+                // Поиск существующего "кандидата" в дубликаты
+                DataItem? existing = null;
+                if (item.Date.Second == 0)
                 {
-                    if (item.Date.Second == 0)
+                    existing = DataItems.FirstOrDefault(x => x.HashId == item.HashId && (x.Sum == item.Sum || x.OldSum == item.Sum));
+                }
+                else
+                {
+                    existing = DataItems.FirstOrDefault(x => x.Date == item.Date && (x.Sum == item.Sum || x.OldSum == item.Sum));
+                }
+
+                if (existing == null)
+                {
+                    // Совсем новая запись
+                    item.IsNewDataItem = true;
+                    newDataItems.Add(item);
+                }
+                else
+                {
+                    // Это потенциальный дубликат. 
+                    // Проверяем, несет ли новая запись больше информации (чеки/QR)
+                    bool hasMoreInfo = (item.Receipt != null && existing.Receipt == null) ||
+                                       (!string.IsNullOrEmpty(item.PendingQrCode) && string.IsNullOrEmpty(existing.PendingQrCode));
+
+                    if (hasMoreInfo)
                     {
-                        if (!DataItems.Any(x => x.HashId == item.HashId))
-                            newDataItems.Add(item);
-                        else
-                        {
-                            if (!DataItems.Where(x => x.HashId == item.HashId).Any(x => x.Sum == item.Sum))
-                                if (!DataItems.Where(x => x.HashId == item.HashId).Where(x => x.Sum == item.Sum).Any(x => x.OldSum == item.Sum))
-                                    newDataItems.Add(item);
-                        }
+                        // Разрешаем добавить, но помечаем как дубликат для ручного выбора
+                        item.IsPotentialDuplicate = true;
+                        newDataItems.Add(item);
                     }
-                    else
-                    {
-                        if (!DataItems.Any(x => x.Date == item.Date))
-                            newDataItems.Add(item);
-                        else
-                        {
-                            if (!DataItems.Where(x => x.Date == item.Date).Any(x => x.Sum == item.Sum))
-                                if (!DataItems.Where(x => x.Date == item.Date).Any(x => x.OldSum == item.Sum))
-                                    newDataItems.Add(item);
-                        }
-                    }
+                    // Если информации не больше, то просто игнорируем (уже есть в базе такая же или полнее)
                 }
             }
-            else
-                newDataItems = dataItems;
-            //stopWatch.Stop();
-            //Console.WriteLine(stopWatch.Elapsed);
-            newDataItems.ForEach(x => x.IsNewDataItem = true);
+
             return newDataItems;
         }
         public static void ClearNewDatasRemuveAll()
@@ -564,6 +564,12 @@ namespace EfcToXamarinAndroid.Core.Repository
             //UpdateAutLists(duplicates);
 
             UpdateItemsViews(duplicates);
+        }
+
+        public static void ClearDuplicateFlags()
+        {
+            DataItems.ForEach(x => x.IsPotentialDuplicate = false);
+            UpdateItemsViews(DataItems);
         }
         #endregion
     }

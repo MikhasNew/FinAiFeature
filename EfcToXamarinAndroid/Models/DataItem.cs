@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -34,6 +34,8 @@ namespace EfcToXamarinAndroid.Core
         public string? SmsAdress { get; set; }
         [NotMapped]
         public bool IsNewDataItem { get; set; }
+        [NotMapped]
+        public bool IsPotentialDuplicate { get; set; }
 
         /// <summary>
         /// QR-код чека, сохранённый для повторной проверки (при ошибке сети)

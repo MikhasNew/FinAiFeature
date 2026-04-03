@@ -309,6 +309,10 @@
                         {
                             <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text">+ @curentItems.Count(x => x.IsNewDataItem) новых</MudChip>
                         }
+                        @if (curentItems.Count(x => x.IsPotentialDuplicate) > 0)
+                        {
+                            <MudChip T="string" Color="Color.Warning" Size="Size.Small" Variant="Variant.Text">+ @curentItems.Count(x => x.IsPotentialDuplicate) дубликатов</MudChip>
+                        }
                     </div>
                 </div>
 

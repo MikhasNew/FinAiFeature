@@ -59,12 +59,6 @@ namespace EfcToXamarinAndroid.Core.Services
                             // Link to existing transaction
                             match.Receipt = receipt;
                             
-                            // Update description if it was generic/empty
-                            if (string.IsNullOrEmpty(match.Descripton) && !string.IsNullOrEmpty(receipt.ShopName))
-                            {
-                                match.Descripton = receipt.ShopName;
-                            }
-                            
                             // Prepare receipt for DB addition (as part of the relationship)
                             // The context will track 'receipt' as added because 'match' is tracked and we set the navigation property
                         }

@@ -43,6 +43,8 @@
                      Variant="Variant.Outlined"
                      Class="mt-3" />
 
+    <MudSwitch T="bool" @bind-Value="ShowDuplicates" Color="Color.Warning" Label="Только дубликаты" Class="mt-4" />
+
     <div class="d-flex justify-space-between mt-6">
         <MudButton Variant="Variant.Text" OnClick="Clear" Color="Color.Error">Сбросить</MudButton>
         <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Apply">Применить</MudButton>
@@ -59,6 +61,7 @@
     private string? Description { get; set; }
     private string? MccDescription { get; set; }
     private string? Tag { get; set; }
+    private bool ShowDuplicates { get; set; }
 
     // Поиск для Autocomplete Категорий
     private async Task<IEnumerable<string>> SearchMccCategories(string value, CancellationToken token)
@@ -89,7 +92,7 @@
 
     private async Task Apply()
     {
-        VM.SetAdvancedFilters(DateRange, MinAmount, MaxAmount, Description, MccDescription, Tag);
+        VM.SetAdvancedFilters(DateRange, MinAmount, MaxAmount, Description, MccDescription, Tag, showDuplicates: ShowDuplicates);
         await OpenChanged.InvokeAsync(false);
     }
 
@@ -103,6 +106,7 @@
         Description = null;
         MccDescription = null;
         Tag = null;
+        ShowDuplicates = false;
 
         await OpenChanged.InvokeAsync(false);
     }

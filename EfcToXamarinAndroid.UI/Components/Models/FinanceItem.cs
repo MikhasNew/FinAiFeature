@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using EfcToXamarinAndroid.Core; // для доступа к enum OperacionTyps здесь
 
 namespace EfcToXamarinAndroid.UI.Components.Models
@@ -89,6 +89,7 @@ namespace EfcToXamarinAndroid.UI.Components.Models
         public int MCC { get; set; }
         public string? UnreachableText { get; set; }
         public bool IsNewDataItem { get; set; }
+        public bool IsPotentialDuplicate { get; set; }
         public float Balance { get; set; }
 
         /// <summary>
