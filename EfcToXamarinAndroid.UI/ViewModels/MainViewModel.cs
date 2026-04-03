@@ -169,6 +169,13 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             _activeShowDuplicates = showDuplicates;
             IsAdvancedFilterActive = true;
 
+            if (_activeShowDuplicates)
+            {
+                // Запускаем поиск дубликатов только ОДИН раз при применении фильтра,
+                // а не постоянно внутри GetFilteredItems
+                DatesRepositorio.SearchDuplicate();
+            }
+
             DataFiltred?.Invoke(this, EventArgs.Empty);
         }
 
@@ -188,6 +195,10 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             _activeShowDuplicates = false;
             
             IsAdvancedFilterActive = false;
+            
+            // Очищаем флаги подсветки при сбросе фильтров
+            DatesRepositorio.ClearDuplicateFlags();
+
             ApplyDefaultPeriod();
 
             DataFiltred?.Invoke(this, EventArgs.Empty);
@@ -428,15 +439,12 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             // === ФИЛЬТР ДУБЛИКАТОВ ===
             if (_activeShowDuplicates)
             {
-                DatesRepositorio.SearchDuplicate();
+                // УДАЛЕНО: DatesRepositorio.SearchDuplicate(); - это вызывало бесконечную рекурсию
                 query = query.Where(x => x.IsPotentialDuplicate);
             }
             else
             {
-                 // Если фильтр выключен, мы можем принудительно очистить флаги, 
-                 // установленные ручным поиском, чтобы они не мешались.
-                 // Но сохраняем те, что пришли при импорте (они обычно важны до перезагрузки).
-                 // Для простоты — если фильтр ВЫКЛ, просто не фильтруем по этому полю.
+                 // Если фильтр выключен, просто не фильтруем.
             }
 
             var result = query.ToList();

@@ -19,29 +19,47 @@ namespace EfcToXamarinAndroid.Core.Parsers
         }
         public List<DataItem> SearcDuplicates()
         {
-            DuplicateItems = new List<DataItem>();
-            foreach (var item in DataItems)
+            if (DataItems == null || DataItems.Count == 0) 
             {
-                if (DuplicateItems.Contains(item))
-                    continue;
+                DuplicateItems = new List<DataItem>();
+                return DuplicateItems;
+            }
 
-                var duplicates = DataItems
-                    .Where(x => x.Id != item.Id)
-                    .Where(x => x.Sum == item.Sum || x.OldSum == item.Sum)
-                    .Where(x => Math.Abs((item.Date - x.Date).TotalMinutes) <= SearchAccuracyByMinutes)
-                    .ToList();
-
-                if (duplicates.Count > 0)
+            var resultSet = new HashSet<DataItem>();
+            
+            // 1. Сортируем по дате для возможности использования скользящего окна
+            var sorted = DataItems.OrderBy(x => x.Date).ToList();
+            
+            // 2. Проход по списку с использованием окна
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                var current = sorted[i];
+                
+                // Ищем дубликаты ВПЕРЕД по списку в пределах временного окна
+                for (int j = i + 1; j < sorted.Count; j++)
                 {
-                    // Помечаем всю группу как потенциальные дубликаты
-                    duplicates.ForEach(d => d.IsPotentialDuplicate = true);
-                    item.IsPotentialDuplicate = true;
+                    var next = sorted[j];
+                    
+                    // Если разница во времени больше допустимой - выходим из внутреннего цикла (разрыв окна)
+                    var diffMinutes = (next.Date - current.Date).TotalMinutes;
+                    if (diffMinutes > SearchAccuracyByMinutes)
+                        break;
+                    
+                    // Проверяем совпадение по суммам (согласно исходной логике сопоставления)
+                    bool isSumMatch = (next.Sum == current.Sum || next.OldSum == current.Sum || next.Sum == current.OldSum);
 
-                    DuplicateItems.AddRange(duplicates);
-                    DuplicateItems.Add(item);
+                    if (isSumMatch)
+                    {
+                        current.IsPotentialDuplicate = true;
+                        next.IsPotentialDuplicate = true;
+                        
+                        resultSet.Add(current);
+                        resultSet.Add(next);
+                    }
                 }
             }
 
+            DuplicateItems = resultSet.ToList();
             return DuplicateItems;
         }
 
