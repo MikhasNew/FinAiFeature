@@ -1,4 +1,4 @@
-﻿// EfcToXamarinAndroid.Core/Services/DataService.cs
+// EfcToXamarinAndroid.Core/Services/DataService.cs
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -11,14 +11,14 @@ namespace EfcToXamarinAndroid.Core.Services
     {
         public async Task<List<DataItem>> ParseSmsToDataItemsAsync(List<Sms> smsList, List<BankConfiguration> bankConfigurations)
         {
-            var parser = new Parser(smsList, bankConfigurations);
-            return await parser.GetData();
+            var parser = new SmsTransactionParser();
+            return await parser.ParseAsync(smsList, bankConfigurations);
         }
 
         public async Task<List<DataItem>> ParsePdfToDataItemsAsync(string filePath, List<BankConfiguration> bankConfigurations)
         {
-            var parser = new Parser(filePath, bankConfigurations);
-            return await parser.GetDataFromPdf();
+            var parser = new PdfBankReportParser();
+            return await parser.ParseAsync(filePath, bankConfigurations);
         }
 
         public async Task<List<DataItem>> ParseXmlToDataItemsAsync(string filePath)

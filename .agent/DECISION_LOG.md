@@ -44,11 +44,18 @@ When you complete a task that involves a non-obvious fix, a change in architectu
 - **Fix**: Replaced `class="..."` with `Class="..."` inside `<MudPaper>`. Always use the capitalized `Class` parameter for MudBlazor components.
 - **Files**: `EfcToXamarinAndroid.UI/Components/Pages/MyItem.razor`
 
-### [YYYY-MM-DD] - Short Description
-- **Problem**: 
-- **Cause**: 
-- **Fix**: 
-- **Files**: [Link to file]
+### [2026-04-03] - Parser Refactoring & Separation of Concerns
+- **Problem**: `Parser.cs` was a monolithic class handling multiple responsibilities (SMS, PDF extraction). Also, `TryParseAnyDate` was duplicated in multiple files.
+- **Root Cause**: Poor SRP (Single Responsibility Principle) in the initial architecture.
+- **Solution**:
+  1. Created `IParserStrategy<T>` interface.
+  2. Implemented `SmsTransactionParser` and `PdfBankReportParser` as separate classes.
+  3. Extracted shared date logic to `DateParsingHelper`.
+  4. Updated `DataService` to use new strategy-based parsers.
+  5. Moved unused legacy files to `cleanup_list.md` for deferred deletion.
+- **Key gotcha**: `PdfPig` and `Tabula` are required for `PdfBankReportParser`. The original `Parser` code always used the first bank configuration for PDF Parsing; this behavior was preserved in `PdfBankReportParser`.
+- **Files**: `EfcToXamarinAndroid/Parsers/SmsTransactionParser.cs`, `EfcToXamarinAndroid/Parsers/PdfBankReportParser.cs`, `EfcToXamarinAndroid/Parsers/DateParsingHelper.cs`, `EfcToXamarinAndroid/Services/DataService.cs`
+
 
 ---
 
