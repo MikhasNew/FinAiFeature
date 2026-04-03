@@ -99,10 +99,11 @@
     opacity: 0.8;
 }
 
-/* === Стили для дубликатов (Желтый) === */
+/* === Стили для дубликатов (Динамический градиент) === */
 .transaction-item.potential-duplicate {
     position: relative;
-    background: linear-gradient(270deg, rgba(255, 193, 7, 0.12) 0%, transparent 25%);
+    /* Используем CSS переменные для динамической интерполяции цвета в коде */
+    background: linear-gradient(270deg, var(--dup-bg-color, rgba(255, 193, 7, 0.12)) 0%, transparent 25%);
     transition: background 0.3s ease;
 }
 
@@ -113,7 +114,7 @@
     top: 12px;
     bottom: 12px;
     width: 3px;
-    background: #FFC107;
+    background: var(--dup-indicator-color, #FFC107);
     border-radius: 2px 0 0 2px;
     z-index: 10;
     opacity: 0.8;

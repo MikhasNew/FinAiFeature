@@ -1,9 +1,11 @@
 @typeparam TItem
+
 <div class="transaction-item @GetNewItemClass() @(IsSelected ? "selected" : "")" 
      @onclick="HandleClick"
      @onpointerdown="StartLongPress"
      @onpointerup="CancelLongPress"
-     @onpointerleave="CancelLongPress">
+     @onpointerleave="CancelLongPress"
+     style="@GetDuplicateStyle()">
     @if (IsNewItem)
     {
         <div class="new-item-indicator"></div>
@@ -125,6 +127,37 @@
         if (IsPotentialDuplicate) return "potential-duplicate";
         return IsNewItem ? "new-transaction-item" : "";
     }
+
+    private string GetDuplicateStyle()
+    {
+        var item = Item as EfcToXamarinAndroid.UI.Components.Models.FinanceItem;
+        if (item == null || !item.IsPotentialDuplicate) return "";
+
+        double s = item.DuplicateScore;
+        // Восстанавливаем разницу в минутах (0...5)
+        double diff = (1.0 - s) * 5.0; 
+        
+        int r = 255, g = 193, b = 7; // Default Yellow
+        double a = 0.10 + (0.15 * s);
+
+        if (diff <= 1.0)
+        {
+            // КРАСНЫЙ (до 1 минуты)
+            r = 244; g = 67; b = 54;
+        }
+        else if (diff <= 3.0)
+        {
+            // ОРАНЖЕВЫЙ (от 1 до 3 минут)
+            r = 255; g = 152; b = 0;
+        }
+        else
+        {
+            // ЖЕЛТЫЙ (от 3 до 5 минут) - уже в default значениях
+            r = 255; g = 193; b = 7;
+        }
+
+        return $"--dup-bg-color: rgba({r}, {g}, {b}, {a:F2}); --dup-indicator-color: rgb({r}, {g}, {b});";
+    }
     
     // 🚀 ShouldRender оптимизация
     private string? _prevTitle;
@@ -134,6 +167,7 @@
     private bool _prevIsSelected;
     private bool _prevIsNew;
     private bool _prevIsDuplicate;
+    private double _prevScore;
     
     protected override bool ShouldRender()
     {
@@ -141,6 +175,7 @@
         var currentPendingQr = currentItem?.PendingQrCode;
         var currentIsNew = currentItem?.IsNewDataItem ?? false;
         var currentIsDuplicate = currentItem?.IsPotentialDuplicate ?? false;
+        var currentScore = currentItem?.DuplicateScore ?? 0;
         
         var changed = _prevTitle != ItemTitle || 
                       _prevSum != infoTitle || 
@@ -148,7 +183,8 @@
                       _prevPendingQr != currentPendingQr ||
                       _prevIsSelected != IsSelected ||
                       _prevIsNew != currentIsNew ||
-                      _prevIsDuplicate != currentIsDuplicate;
+                      _prevIsDuplicate != currentIsDuplicate ||
+                      Math.Abs(_prevScore - currentScore) > 0.01;
         
         if (changed)
         {
@@ -159,9 +195,9 @@
             _prevIsSelected = IsSelected;
             _prevIsNew = currentIsNew;
             _prevIsDuplicate = currentIsDuplicate;
+            _prevScore = currentScore;
         }
         
         return changed;
     }
 }
-

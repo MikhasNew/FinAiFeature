@@ -115,6 +115,15 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         
         public bool IsFiltred => IsAdvancedFilterActive;
 
+        // Exposing for UI Sync
+        public DateRange? ActiveDateRange => _activeDateRange;
+        public decimal? ActiveMinAmount => _activeMinAmount;
+        public decimal? ActiveMaxAmount => _activeMaxAmount;
+        public string? ActiveDescription => _activeDescription;
+        public string? ActiveMccDescription => _activeMccDescription;
+        public string? ActiveTag => _activeTag;
+        public bool ActiveShowDuplicates => _activeShowDuplicates;
+
         #region
         /// <summary>
         /// Устанавливает период фильтрации.
@@ -302,6 +311,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
                     OperationType = item.OperacionTyp,
                     IsNewDataItem = item.IsNewDataItem,
                     IsPotentialDuplicate = item.IsPotentialDuplicate,
+                    DuplicateScore = item.DuplicateScore,
                     Balance = item.Balance,
                     PendingQrCode = item.PendingQrCode
                 })

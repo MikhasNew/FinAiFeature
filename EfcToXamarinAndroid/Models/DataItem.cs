@@ -36,6 +36,8 @@ namespace EfcToXamarinAndroid.Core
         public bool IsNewDataItem { get; set; }
         [NotMapped]
         public bool IsPotentialDuplicate { get; set; }
+        [NotMapped]
+        public double DuplicateScore { get; set; }
 
         /// <summary>
         /// QR-код чека, сохранённый для повторной проверки (при ошибке сети)

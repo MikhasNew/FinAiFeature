@@ -90,6 +90,7 @@ namespace EfcToXamarinAndroid.UI.Components.Models
         public string? UnreachableText { get; set; }
         public bool IsNewDataItem { get; set; }
         public bool IsPotentialDuplicate { get; set; }
+        public double DuplicateScore { get; set; }
         public float Balance { get; set; }
 
         /// <summary>

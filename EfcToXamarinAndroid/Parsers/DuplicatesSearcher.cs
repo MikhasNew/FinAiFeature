@@ -52,6 +52,14 @@ namespace EfcToXamarinAndroid.Core.Parsers
                     {
                         current.IsPotentialDuplicate = true;
                         next.IsPotentialDuplicate = true;
+
+                        // Рассчитываем "вес" дубликата (от 0 до 1)
+                        // 1.0 = совпадение секунда в секунду, 0.0 = на границе окна
+                        double score = 1.0 - (diffMinutes / SearchAccuracyByMinutes);
+                        if (score < 0) score = 0;
+
+                        current.DuplicateScore = Math.Max(current.DuplicateScore, score);
+                        next.DuplicateScore = Math.Max(next.DuplicateScore, score);
                         
                         resultSet.Add(current);
                         resultSet.Add(next);

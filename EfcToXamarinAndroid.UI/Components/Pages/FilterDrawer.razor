@@ -63,6 +63,21 @@
     private string? Tag { get; set; }
     private bool ShowDuplicates { get; set; }
 
+    protected override void OnParametersSet()
+    {
+        if (Open)
+        {
+            // Синхронизируем локальное состояние с текущими активными фильтрами из VM
+            DateRange = VM.ActiveDateRange;
+            MinAmount = VM.ActiveMinAmount;
+            MaxAmount = VM.ActiveMaxAmount;
+            Description = VM.ActiveDescription;
+            MccDescription = VM.ActiveMccDescription;
+            Tag = VM.ActiveTag;
+            ShowDuplicates = VM.ActiveShowDuplicates;
+        }
+    }
+
     // Поиск для Autocomplete Категорий
     private async Task<IEnumerable<string>> SearchMccCategories(string value, CancellationToken token)
     {
