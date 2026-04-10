@@ -62,6 +62,11 @@ When you complete a task that involves a non-obvious fix, a change in architectu
 ## 🏛 Architectural Decisions
 *Rationale for why certain patterns or libraries are used.*
 
+### [2026-04-10] - UI-Driven Duplicate Resolution (AutoResolveDuplicatesAsync)
+- **Context**: Resolving duplicates was previously manual or implicitly missing an automatic batch processor. The user needed a way to resolve multiple found duplicates simultaneously based on their confidence score (diff in minutes).
+- **Decision**: Added `AutoResolveDuplicatesAsync(DuplicateSeverity severity)` to `MainViewModel`. It re-applies a sliding-window algorithm (matching by sum/oldsum within 5 minutes) to group duplicated items. Then it selects exactly ONE item per group to keep, prioritizing items with Receipts or parsed PendingQrCodes, followed by MCC description, then earliest date.
+- **Rationale**: Re-applying the sliding window during resolution instead of saving complex "Group IDs" in the database keeps the database schema clean and avoids migration overhead. The `DuplicateSeverity` enum allows users to trust the algorithm automatically only on the highest confidence matches.
+
 ### [YYYY-MM-DD] - Short Description
 - **Context**: 
 - **Decision**: 

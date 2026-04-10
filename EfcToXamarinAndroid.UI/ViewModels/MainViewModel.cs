@@ -16,6 +16,13 @@ using EfcToXamarinAndroid.Core.Enums;
 
 namespace EfcToXamarinAndroid.Core.ViewModels
 {
+    public enum DuplicateSeverity
+    {
+        All,
+        RedOnly,
+        RedAndOrange
+    }
+
     /// <summary>
     /// Основная ViewModel приложения, управляющая бизнес-логикой и состоянием UI.
     /// </summary>
@@ -346,6 +353,89 @@ namespace EfcToXamarinAndroid.Core.ViewModels
                     await DatesRepositorio.DeleteItem(dataItem);
                 }
             }
+        }
+
+        /// <summary>
+        /// Автоматически удаляет дубликаты на основе переданного уровня "жесткости"
+        /// Оставляет только одну, самую информативную или старую запись из обнаруженной группы дубликатов.
+        /// </summary>
+        /// <returns>Количество удаленных транзакций</returns>
+        public async Task<int> AutoResolveDuplicatesAsync(DuplicateSeverity severity)
+        {
+            var duplicates = DatesRepositorio.DataItems
+                .Where(x => x.IsPotentialDuplicate)
+                .OrderBy(x => x.Date)
+                .ToList();
+
+            var toDeleteIds = new HashSet<int>();
+            var keepingIds = new HashSet<int>();
+
+            for (int i = 0; i < duplicates.Count; i++)
+            {
+                var current = duplicates[i];
+
+                // Проверяем, подходит ли по severity
+                bool meetsSeverity = severity switch
+                {
+                    DuplicateSeverity.RedOnly => current.DuplicateScore >= 0.8,
+                    DuplicateSeverity.RedAndOrange => current.DuplicateScore >= 0.4,
+                    _ => true
+                };
+
+                // Если уже решили удалить или сохранить – пропускаем
+                if (toDeleteIds.Contains(current.Id) || keepingIds.Contains(current.Id) || !meetsSeverity)
+                    continue;
+
+                var currentGroup = new List<DataItem> { current };
+
+                for (int j = i + 1; j < duplicates.Count; j++)
+                {
+                    var next = duplicates[j];
+
+                    if (toDeleteIds.Contains(next.Id) || keepingIds.Contains(next.Id)) 
+                        continue;
+
+                    var diffMinutes = Math.Abs((next.Date - current.Date).TotalMinutes);
+                    if (diffMinutes > 5) // Ограничение скользящего окна
+                        break;
+
+                    bool isSumMatch = (next.Sum == current.Sum || next.OldSum == current.Sum || next.Sum == current.OldSum);
+
+                    if (isSumMatch)
+                    {
+                        currentGroup.Add(next);
+                    }
+                }
+
+                // Из группы выбираем одну "лучшую" запись
+                if (currentGroup.Count > 1)
+                {
+                    var itemToKeep = currentGroup
+                        .OrderByDescending(x => x.Receipt != null)
+                        .ThenByDescending(x => !string.IsNullOrEmpty(x.PendingQrCode))
+                        .ThenByDescending(x => !string.IsNullOrEmpty(x.MccDeskription))
+                        .ThenBy(x => x.Date)
+                        .First();
+
+                    keepingIds.Add(itemToKeep.Id);
+
+                    foreach (var item in currentGroup.Where(x => x.Id != itemToKeep.Id))
+                    {
+                        toDeleteIds.Add(item.Id);
+                    }
+                }
+            }
+
+            if (toDeleteIds.Any())
+            {
+                await DeleteTransactionsAsync(toDeleteIds);
+                // Запускаем поиск заново, чтобы пересчитать статусы дубликатов у оставшихся
+                DatesRepositorio.ClearDuplicateFlags();
+                DatesRepositorio.SearchDuplicate();
+                await LoadFinanceItemsAsync();
+            }
+
+            return toDeleteIds.Count;
         }
 
         private void UpdateFilteredCache()
