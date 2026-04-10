@@ -156,7 +156,7 @@
             r = 255; g = 193; b = 7;
         }
 
-        return $"--dup-bg-color: rgba({r}, {g}, {b}, {a:F2}); --dup-indicator-color: rgb({r}, {g}, {b});";
+        return $"--dup-bg-color: rgba({r}, {g}, {b}, {a.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)}); --dup-indicator-color: rgb({r}, {g}, {b});";
     }
     
     // 🚀 ShouldRender оптимизация
