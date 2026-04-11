@@ -11,6 +11,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WebDebugger", "WebDebugger\
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EfcToXamarinAndroid.UI", "EfcToXamarinAndroid.UI\EfcToXamarinAndroid.UI.csproj", "{2B69EF87-986D-4000-A4DF-E9EF9E8D462F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FinAiFeature.Tests", "FinAiFeature.Tests\FinAiFeature.Tests.csproj", "{4B10DF53-D402-4758-8492-6555EA9A8C7E}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "EfcToXamarinAndroid", "EfcToXamarinAndroid", "{CE4FF229-FABB-582D-4285-98053AEC63CC}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -71,6 +75,18 @@ Global
 		{2B69EF87-986D-4000-A4DF-E9EF9E8D462F}.Release|x64.Build.0 = Release|Any CPU
 		{2B69EF87-986D-4000-A4DF-E9EF9E8D462F}.Release|x86.ActiveCfg = Release|Any CPU
 		{2B69EF87-986D-4000-A4DF-E9EF9E8D462F}.Release|x86.Build.0 = Release|Any CPU
+		{4B10DF53-D402-4758-8492-6555EA9A8C7E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4B10DF53-D402-4758-8492-6555EA9A8C7E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4B10DF53-D402-4758-8492-6555EA9A8C7E}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{4B10DF53-D402-4758-8492-6555EA9A8C7E}.Debug|x64.Build.0 = Debug|Any CPU
+		{4B10DF53-D402-4758-8492-6555EA9A8C7E}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{4B10DF53-D402-4758-8492-6555EA9A8C7E}.Debug|x86.Build.0 = Debug|Any CPU
+		{4B10DF53-D402-4758-8492-6555EA9A8C7E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4B10DF53-D402-4758-8492-6555EA9A8C7E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4B10DF53-D402-4758-8492-6555EA9A8C7E}.Release|x64.ActiveCfg = Release|Any CPU
+		{4B10DF53-D402-4758-8492-6555EA9A8C7E}.Release|x64.Build.0 = Release|Any CPU
+		{4B10DF53-D402-4758-8492-6555EA9A8C7E}.Release|x86.ActiveCfg = Release|Any CPU
+		{4B10DF53-D402-4758-8492-6555EA9A8C7E}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
