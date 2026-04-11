@@ -4,15 +4,9 @@ using EfcToXamarinAndroid.Core.Models;
 using EfcToXamarinAndroid.Core.Repository;
 using EfcToXamarinAndroid.Core.Services;
 using EfcToXamarinAndroid.Core.Services.Interfaces;
-using EfcToXamarinAndroid.MigrationsHelper.Migrations;
 using Microsoft.AspNetCore.Components.Web.Virtualization;
-
 using EfcToXamarinAndroid.UI.Components.Models;
-
-
-
 using MudBlazor;
-using PermissionStatus = EfcToXamarinAndroid.Core.Services.PermissionStatus;
 using EfcToXamarinAndroid.Core.Enums;
 
 namespace EfcToXamarinAndroid.Core.ViewModels
@@ -29,18 +23,13 @@ namespace EfcToXamarinAndroid.Core.ViewModels
     /// </summary>
     public class MainViewModel : IDisposable
     {
-        private readonly ISmsReader _smsReader;
-        private readonly IFileService _fileService;
-        private readonly IDataService _dataService;
-        private readonly IUIService _uiService;
-        private readonly IPermissionService _permissionService;
-        private readonly IQrCodeService _qrCodeService;
         private readonly IFilterService _filterService;
         private readonly IStatisticsService _statisticsService;
         private readonly IDataManagementService _dataManagementService;
         private readonly IImportExportService _importExportService;
         private readonly ISmsProcessingService _smsProcessingService;
         private readonly IItemOperationsService _itemOperationsService;
+        private readonly IUIService _uiService;
         private readonly AppConfiguration _appConfiguration;
 
         public OperacionTyps CurentType { get; private set; }
@@ -84,7 +73,6 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         public int TotalTransactionsCount => _statisticsService.TotalTransactionsCount;
         public int TotalIncomeCount => _statisticsService.TotalIncomeCount;
         public int TotalExpenseCount => _statisticsService.TotalExpenseCount;
-        public Dictionary<OperacionTyps, OperationTypeStatistics> StatisticsByOperationType { get; private set; } = new();
         public int FiltredTransactionsCount { get => _statisticsService.FiltredTransactionsCount; set => _statisticsService.FiltredTransactionsCount = value; }
         public float FiltredTransactionsSumm { get => _statisticsService.FiltredTransactionsSumm; set => _statisticsService.FiltredTransactionsSumm = value; }
         #endregion
@@ -143,19 +131,14 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             IPermissionService permissionService,
             IQrCodeService qrCodeService)
         {
-            _smsReader = smsReader;
-            _fileService = fileService;
-            _dataService = dataService;
             _uiService = uiService;
-            _permissionService = permissionService;
-            _qrCodeService = qrCodeService;
             _filterService = new FilterService();
             _statisticsService = new StatisticsService(_filterService);
             _dataManagementService = new DataManagementService(_statisticsService);
-            _importExportService = new ImportExportService(_fileService, _dataService, _uiService, _appConfiguration);
-            _smsProcessingService = new SmsProcessingService(_smsReader, _permissionService, _dataService, _uiService, _appConfiguration);
-            _itemOperationsService = new ItemOperationsService(_qrCodeService);
-            var configManager = EfcToXamarinAndroid.Core.Configs.ManagerCore.ConfigurationManager.ConfigManager;
+            _importExportService = new ImportExportService(fileService, dataService, uiService, _appConfiguration!);
+            _smsProcessingService = new SmsProcessingService(smsReader, permissionService, dataService, uiService, _appConfiguration!);
+            _itemOperationsService = new ItemOperationsService(qrCodeService);
+            var configManager = ConfigurationManager.ConfigManager;
             _appConfiguration = configManager.BankConfigurationFromJson;
         }
 
@@ -170,7 +153,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
                     DatesRepositorio.CashsChanged += handler;
                     DatesRepositorio.UnreachableChanged += handler;
                 },
-                handler => _smsReader.SmsReceived += handler);
+                handler => _smsProcessingService.SubscribeToSmsReceived(handler));
         }
 
         public async Task ProcessSmsDataAsync()
@@ -341,65 +324,10 @@ namespace EfcToXamarinAndroid.Core.ViewModels
 
         private void ApplyDefaultPeriod()
         {
-            var period = _appConfiguration.DefaultPeriod;
-            DateTime end = DateTime.Now.Date;
-            DateTime start = end;
-
-            if (period == DisplayPeriod.Auto)
-            {
-                // Auto Logic
-                if (!AllItems.Any())
-                {
-                    period = DisplayPeriod.Week; // Fallback for new users
-                }
-                else
-                {
-                    var firstDate = AllItems.Min(x => x.Date).Date;
-                    var totalDays = (end - firstDate).TotalDays;
-
-                    // "When it's possible to compare months" -> roughly > 2 months (60 days)
-                    if (totalDays < 60)
-                    {
-                        period = DisplayPeriod.Week;
-                    }
-                    else if (totalDays < 180) // < 6 months
-                    {
-                        period = DisplayPeriod.Month;
-                    }
-                    else if (totalDays < 365) // < 1 year
-                    {
-                        period = DisplayPeriod.HalfYear;
-                    }
-                    else
-                    {
-                        period = DisplayPeriod.Year;
-                    }
-                }
-            }
-
-            switch (period)
-            {
-                case DisplayPeriod.Week:
-                    start = end.AddDays(-6); // Last 7 days including today
-                    break;
-                case DisplayPeriod.Month:
-                    start = new DateTime(end.Year, end.Month, 1);
-                    break;
-                case DisplayPeriod.HalfYear:
-                    start = end.AddMonths(-6);
-                    break;
-                case DisplayPeriod.Year:
-                    start = new DateTime(end.Year, 1, 1);
-                    break;
-                case DisplayPeriod.All:
-                    SetDateRange(null);
-                    return;
-                case DisplayPeriod.Auto: // Should be resolved above, but needed for compiler/fallback
-                    start = end.AddDays(-6);
-                    break;
-            }
-
-            SetDateRange(new DateRange(start, end));
+            _statisticsService.ApplyDefaultPeriod(
+                _appConfiguration.DefaultPeriod,
+                AllItems,
+                range => _filterService.SetDateRange(range));
         }
     }
 }

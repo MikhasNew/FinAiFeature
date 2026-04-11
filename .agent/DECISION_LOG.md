@@ -62,6 +62,30 @@ When you complete a task that involves a non-obvious fix, a change in architectu
 ## 🏛 Architectural Decisions
 *Rationale for why certain patterns or libraries are used.*
 
+### [2026-04-11] - MainViewModel Decomposition into 6 Services
+- **Context**: `MainViewModel.cs` had grown to **1568 lines**, violating SRP and making testing nearly impossible. It mixed filtering, statistics calculation, data management, import/export, SMS processing, and item CRUD operations.
+- **Decision**: Extracted 6 specialized services from MainViewModel:
+  1. **FilterService** (~180 lines) — Date range, amount, description, MCC, tag, and duplicate filters.
+  2. **StatisticsService** (~480 lines) — All statistical calculations: flow, dynamics, categories, predictions, daily budgets.
+  3. **DataManagementService** (~200 lines) — Loading, deleting, duplicate resolution, virtualization cache.
+  4. **ImportExportService** (~170 lines) — XML/PDF import-export, database clearing with corruption handling.
+  5. **SmsProcessingService** (~130 lines) — SMS listening, permission checks, initialization.
+  6. **ItemOperationsService** (~200 lines) — Item CRUD, receipt retry, MCC code lookups, tag retrieval.
+- **Rationale**: Each service has a single responsibility and can be unit-tested in isolation. MainViewModel now acts as a thin orchestration layer (~408 lines, **-74%** reduction), delegating all business logic to services.
+- **Architecture**:
+  ```
+  MainViewModel (orchestrator, ~408 lines)
+      ├── IFilterService
+      ├── IStatisticsService
+      ├── IDataManagementService
+      ├── IImportExportService
+      ├── ISmsProcessingService
+      └── IItemOperationsService
+  ```
+- **Testing**: Created 46 new unit tests (total: 52, 51 passing, 1 skipped). Tests cover FilterService, StatisticsService, and all MainViewModel public APIs via Moq + FluentAssertions.
+- **Key gotcha**: `DatesRepositorio` is a static class that holds global state. Services interact with it directly rather than through DI. This is a legacy constraint that should be addressed in a future migration to proper EF Core DI patterns.
+- **Files**: `EfcToXamarinAndroid.UI/Services/`, `EfcToXamarinAndroid.UI/Services/Interfaces/`, `FinAiFeature.Tests/FilterServiceTests.cs`, `FinAiFeature.Tests/StatisticsServiceTests.cs`, `EfcToXamarinAndroid.UI/ViewModels/MainViewModel.cs`
+
 ### [2026-04-10] - UI-Driven Duplicate Resolution (AutoResolveDuplicatesAsync)
 - **Context**: Resolving duplicates was previously manual or implicitly missing an automatic batch processor. The user needed a way to resolve multiple found duplicates simultaneously based on their confidence score (diff in minutes).
 - **Decision**: Added `AutoResolveDuplicatesAsync(DuplicateSeverity severity)` to `MainViewModel`. It re-applies a sliding-window algorithm (matching by sum/oldsum within 5 minutes) to group duplicated items. Then it selects exactly ONE item per group to keep, prioritizing items with Receipts or parsed PendingQrCodes, followed by MCC description, then earliest date.

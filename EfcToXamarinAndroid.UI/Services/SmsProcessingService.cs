@@ -131,4 +131,9 @@ public class SmsProcessingService : ISmsProcessingService
         _smsReader.SmsReceived -= _smsReader_SmsReceived;
         _smsReader.StopListening();
     }
+
+    public void SubscribeToSmsReceived(EventHandler<Sms> handler)
+    {
+        _smsReader.SmsReceived += handler;
+    }
 }

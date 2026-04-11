@@ -25,4 +25,7 @@ public interface ISmsProcessingService
 
     /// <summary>Освобождает ресурсы и отписывается от событий.</summary>
     void Dispose();
+
+    /// <summary>Подписывается на событие получения SMS.</summary>
+    void SubscribeToSmsReceived(EventHandler<Sms> handler);
 }
