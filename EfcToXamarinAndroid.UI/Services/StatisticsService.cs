@@ -1,3 +1,4 @@
+using EfcToXamarinAndroid.Core.Models; // DTO классы (FlowStatisticsDto и др.)
 using EfcToXamarinAndroid.Core.Configs.ManagerCore;
 using EfcToXamarinAndroid.Core.Enums;
 using EfcToXamarinAndroid.Core.Services.Interfaces;
