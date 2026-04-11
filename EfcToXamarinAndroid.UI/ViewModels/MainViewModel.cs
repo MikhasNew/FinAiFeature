@@ -38,6 +38,9 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         private readonly IFilterService _filterService;
         private readonly IStatisticsService _statisticsService;
         private readonly IDataManagementService _dataManagementService;
+        private readonly IImportExportService _importExportService;
+        private readonly ISmsProcessingService _smsProcessingService;
+        private readonly IItemOperationsService _itemOperationsService;
         private readonly AppConfiguration _appConfiguration;
 
         public OperacionTyps CurentType { get; private set; }
@@ -149,65 +152,46 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             _filterService = new FilterService();
             _statisticsService = new StatisticsService(_filterService);
             _dataManagementService = new DataManagementService(_statisticsService);
+            _importExportService = new ImportExportService(_fileService, _dataService, _uiService, _appConfiguration);
+            _smsProcessingService = new SmsProcessingService(_smsReader, _permissionService, _dataService, _uiService, _appConfiguration);
+            _itemOperationsService = new ItemOperationsService(_qrCodeService);
             var configManager = EfcToXamarinAndroid.Core.Configs.ManagerCore.ConfigurationManager.ConfigManager;
             _appConfiguration = configManager.BankConfigurationFromJson;
         }
 
         public async Task InitializeAsync()
         {
-            try
-            {
-                _smsReader.SmsReceived += _smsReader_SmsReceived;
-                
-                // Запрашиваем разрешения уровня платформы
-                await CheckPermissionsAsync();
-
-                // Инициализация БД и загрузка данных
-                await DatesRepositorio.SetDatasFromDB();  // EF Core
-
-                // Первичное сканирование SMS (если есть конфигурация)
-                if (_appConfiguration?.Banks != null)
-                {
-                    await ProcessSmsDataAsync();
-                    // Запускаем прослушивание новых SMS
-                    _smsReader.StartListening(_appConfiguration.Banks);
-                }
-
-                await LoadFinanceItemsAsync();            // Преобразование DataItem -> FinanceItem
-                
-                // Применяем период отображения по умолчанию
-                ApplyDefaultPeriod();
-
-                // Подписываемся на статические события через именованный метод, чтобы можно было отписаться
-                DatesRepositorio.PaymentsChanged += OnDataChanged;
-                DatesRepositorio.DepositsChanged += OnDataChanged;
-                DatesRepositorio.CashsChanged += OnDataChanged;
-                DatesRepositorio.UnreachableChanged += OnDataChanged;
-            }
-            catch (Exception ex)
-            {
-                // Логируем ошибку, но не даем приложению упасть намертво
-                System.Diagnostics.Debug.WriteLine($"InitializeAsync Error: {ex}");
-                await _uiService.ShowToastAsync($"Ошибка при запуске: {ex.Message}");
-            }
+            await _smsProcessingService.InitializeAsync(
+                LoadFinanceItemsAsync,
+                RefreshData,
+                handler => {
+                    DatesRepositorio.PaymentsChanged += handler;
+                    DatesRepositorio.DepositsChanged += handler;
+                    DatesRepositorio.CashsChanged += handler;
+                    DatesRepositorio.UnreachableChanged += handler;
+                },
+                handler => _smsReader.SmsReceived += handler);
         }
 
-        // Обработчик изменений в репозитории
-        private async void OnDataChanged(object? sender, EventArgs e)
+        public async Task ProcessSmsDataAsync()
         {
+            await _smsProcessingService.ProcessSmsDataAsync();
             await RefreshData();
         }
 
-        private async Task RefreshData() 
+        public async Task<bool> CheckPermissionsAsync()
+        {
+            return await _smsProcessingService.CheckPermissionsAsync();
+        }
+
+        private async Task RefreshData()
         {
             await LoadFinanceItemsAsync();
-            // Re-apply default period if it's set to Auto to include new potentially older data
             if (_appConfiguration?.DefaultPeriod == DisplayPeriod.Auto)
             {
                 ApplyDefaultPeriod();
             }
         }
-
 
         public async Task LoadFinanceItemsAsync()
         {
@@ -215,9 +199,6 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             UpdateFilteredCache();
         }
 
-        /// <summary>
-        /// Deletes multiple transactions by their IDs with optimistic local update.
-        /// </summary>
         public async Task DeleteTransactionsAsync(IEnumerable<int> ids)
         {
             await _dataManagementService.DeleteTransactionsAsync(
@@ -227,9 +208,6 @@ namespace EfcToXamarinAndroid.Core.ViewModels
                 () => DataUpdated?.Invoke(this, EventArgs.Empty));
         }
 
-        /// <summary>
-        /// Автоматически удаляет дубликаты на основе переданного уровня "жесткости"
-        /// </summary>
         public async Task<int> AutoResolveDuplicatesAsync(DuplicateSeverity severity)
         {
             return await _dataManagementService.AutoResolveDuplicatesAsync(
@@ -243,12 +221,14 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             _dataManagementService.UpdateFilteredCache();
         }
 
-        /// <summary>
-        /// Вычисляет и обновляет статистические показатели на основе текущего списка всех операций.
-        /// </summary>
         private void UpdateStatistics()
         {
             _statisticsService.UpdateStatistics(AllItems);
+        }
+
+        private async void OnDataChanged(object? sender, EventArgs e)
+        {
+            await RefreshData();
         }
 
         public IEnumerable<FinanceItem> GetFilteredItems(OperacionTyps type)
@@ -296,120 +276,21 @@ namespace EfcToXamarinAndroid.Core.ViewModels
 
         }
 
-        private async void _smsReader_SmsReceived(object? sender, Sms sms)
-        {
-            try
-            {
-                var smsList = new List<Sms>() { sms };
-                var dataItems = await _dataService.ParseSmsToDataItemsAsync(smsList, _appConfiguration.Banks);
-                if (dataItems?.Any() == true)
-                {
-                    await DatesRepositorio.AddDatas(dataItems);
-                    await RefreshData(); // Update UI and highlight new items
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Ошибка при обработке полученного SMS: {ex.Message}");
-            }
-        }
-
-        public async Task ProcessSmsDataAsync()
-        {
-            var smsList = await _smsReader.GetAllSmsAsync(_appConfiguration.Banks);
-            var dataItems = await _dataService.ParseSmsToDataItemsAsync(smsList, _appConfiguration.Banks);
-
-            if (dataItems?.Any() == true)
-            {
-                await DatesRepositorio.AddDatas(dataItems);
-                await RefreshData(); // Update UI and highlight new items
-            }
-        }
-
         public async Task ProcessPdfFileAsync(string filePath)
         {
-            try
-            {
-                var configManager = EfcToXamarinAndroid.Core.Configs.ManagerCore.ConfigurationManager.ConfigManager;
-                var configuration = configManager.BankConfigurationFromJson;
-
-                var dataItems = await _dataService.ParsePdfToDataItemsAsync(filePath, configuration.Banks);
-                await DatesRepositorio.AddDatas(dataItems);
-                await RefreshData(); // Update UI and highlight new items
-
-                await _uiService.ShowToastAsync($"Файл обработан. Найдено транзакций: {dataItems.Count}.");
-            }
-            catch (Exception ex)
-            {
-                await _uiService.ShowToastAsync("Произошла ошибка при обработке файла.");
-            }
+            await _importExportService.ProcessPdfFileAsync(filePath, RefreshData);
         }
 
         public async Task ExportDataAsync()
         {
-            try
-            {
-                var downloadsPath = await _fileService.PickFolderAsync();
-                if (string.IsNullOrEmpty(downloadsPath))
-                {
-                    await _uiService.ShowToastAsync("Экспорт отменен.");
-                    return;
-                }
-
-                var fileName = $"FinReport{DateTime.Now:yyyy_MM_dd_HH_mm_ss}.xml";
-                var filePath = System.IO.Path.Combine(downloadsPath, fileName);
-
-                var success = await _dataService.SaveDataItemsToXmlAsync(filePath);
-
-                if (success)
-                {
-                    await _uiService.ShowToastAsync($"Данные экспортированы в {fileName}");
-                }
-                else
-                {
-                    await _uiService.ShowToastAsync("Ошибка экспорта данных.");
-                }
-            }
-            catch (Exception ex)
-            {
-                await _uiService.ShowToastAsync("Ошибка экспорта данных.");
-            }
+            await _importExportService.ExportDataAsync();
         }
 
         public async Task ImportDataAsync()
         {
             try
             {
-                var filePath = await _fileService.PickFileAsync("Выберите файл для импорта", [".xml"]);
-                if (!string.IsNullOrEmpty(filePath))
-                {
-                    var dataItems = await _dataService.ParseXmlToDataItemsAsync(filePath);
-                    if (dataItems != null && dataItems.Any())
-                    {
-                        var success = await DatesRepositorio.AddDatas(dataItems.ToList());
-                        if (success)
-                        {
-                            await RefreshData();
-                            await _uiService.ShowToastAsync($"Импортировано {dataItems.Count} записей. Всего: {AllItems.Count}");
-                        }
-                        else
-                        {
-                            await _uiService.ShowToastAsync("Ошибка: Не удалось сохранить данные в базу (БД заблокирована или ошибка записи).");
-                        }
-                    }
-                    else if (dataItems != null)
-                    {
-                         await _uiService.ShowToastAsync("Файл прочитан, но записей не найдено (возможно, пустой или дубликаты).");
-                    }
-                    else
-                    {
-                         await _uiService.ShowToastAsync("Ошибка: Не удалось парсить файл (неверный формат).");
-                    }
-                }
-                else
-                {
-                    await _uiService.ShowToastAsync("Импорт отменен.");
-                }
+                await _importExportService.ImportDataAsync(RefreshData, (imported, total) => $"Импортировано {imported} записей. Всего: {AllItems.Count}");
             }
             catch (Exception ex)
             {
@@ -419,59 +300,14 @@ namespace EfcToXamarinAndroid.Core.ViewModels
 
         public async Task ImportPdfAsync()
         {
-            try
-            {
-                var filePath = await _fileService.PickFileAsync("Выберите PDF файл для импорта", [".pdf"]);
-                if (!string.IsNullOrEmpty(filePath))
-                {
-                    await ProcessPdfFileAsync(filePath);
-                    await RefreshData();
-                }
-                else
-                {
-                    await _uiService.ShowToastAsync("Импорт отменен.");
-                }
-            }
-            catch (Exception ex)
-            {
-                await _uiService.ShowToastAsync("Ошибка импорта PDF.");
-            }
+            await _importExportService.ImportPdfAsync(RefreshData);
         }
 
         public async Task ClearDatabaseAsync()
         {
-            var confirmed = await _uiService.ShowConfirmationDialogAsync(
-                "Очистка базы данных",
-                "Данное действие приведет к полной очистке базы данных приложения. Вы действительно хотите продолжить?");
-
-            if (confirmed)
-            {
-                try 
-                {
-                    // DeleteAllItems now propagates SqliteException on corruption
-                    await DatesRepositorio.DeleteAllItems();
-                    await _uiService.ShowToastAsync("База данных очищена.");
-                }
-                catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException 
-                                        || ex is Microsoft.EntityFrameworkCore.DbUpdateException
-                                        || ex.InnerException is Microsoft.Data.Sqlite.SqliteException)
-                {
-                    // Corruption detected — offer hard reset (physical file delete)
-                    var hardConfirmed = await _uiService.ShowConfirmationDialogAsync(
-                        "Критическая ошибка БД",
-                        "База данных повреждена (malformed). Обычная очистка невозможна. Выполнить ПОЛНЫЙ сброс файла базы данных?");
-                        
-                    if (hardConfirmed)
-                    {
-                        var success = DatesRepositorio.HardResetDatabase();
-                        await _uiService.ShowToastAsync(success 
-                            ? "База данных удалена. Перезапустите приложение." 
-                            : "Ошибка удаления файла.");
-                        await RefreshData();
-                    }
-                }
-            }
+            await _importExportService.ClearDatabaseAsync(RefreshData);
         }
+
         public async Task UpdateItemValueAsync(int id, FinanceItem item, Receipt? receipt = null, string? pendingQrCode = null)
         {
             DataItem dataItem = new DataItem(item.OperationType, item.Date);
@@ -606,32 +442,6 @@ namespace EfcToXamarinAndroid.Core.ViewModels
 
         }
 
-        public async Task<bool> CheckPermissionsAsync()
-        {
-            var smsPermission = await _permissionService.CheckSmsPermissionAsync();
-            var storageReadPermission = await _permissionService.CheckStorageReadPermissionAsync();
-            var storageWritePermission = await _permissionService.CheckStorageWritePermissionAsync();
-
-            if (smsPermission != PermissionStatus.Granted)
-            {
-                await _permissionService.RequestSmsPermissionAsync();
-            }
-
-            if (storageReadPermission != PermissionStatus.Granted)
-            {
-                await _permissionService.RequestStorageReadPermissionAsync();
-            }
-
-            if (storageWritePermission != PermissionStatus.Granted)
-            {
-                await _permissionService.RequestStorageWritePermissionAsync();
-            }
-
-            return smsPermission == PermissionStatus.Granted &&
-                   storageReadPermission == PermissionStatus.Granted &&
-                   storageWritePermission == PermissionStatus.Granted;
-        }
-
         public async Task<List<string>> GetTags()
         {
             return DatesRepositorio.GetTags();
@@ -688,8 +498,8 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         /// </summary>
         public void Dispose()
         {
-            _smsReader.SmsReceived -= _smsReader_SmsReceived;
-            
+            _smsProcessingService.Dispose();
+
             DatesRepositorio.PaymentsChanged -= OnDataChanged;
             DatesRepositorio.DepositsChanged -= OnDataChanged;
             DatesRepositorio.CashsChanged -= OnDataChanged;
