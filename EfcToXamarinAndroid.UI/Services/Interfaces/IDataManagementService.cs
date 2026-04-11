@@ -17,7 +17,7 @@ public interface IDataManagementService
     Dictionary<OperacionTyps, List<FinanceItem>> FilteredItems { get; }
 
     /// <summary>Загружает FinanceItem из DatesRepositorio и обновляет статистику.</summary>
-    Task LoadFinanceItemsAsync(Action<IEnumerable<FinanceItem>> updateStatisticsCallback);
+    Task LoadFinanceItemsAsync(Action updateStatisticsCallback);
 
     /// <summary>Удаляет транзакции по ID с оптимистичным обновлением UI.</summary>
     Task DeleteTransactionsAsync(
@@ -38,6 +38,10 @@ public interface IDataManagementService
     /// <summary>
     /// Возвращает分页结果 для виртуализации Blazor.
     /// </summary>
+    void SetCurrentFilteredList(List<FinanceItem> list);
+    List<FinanceItem> GetCurrentFilteredList();
+    void UpdateFilteredCache();
+
     ValueTask<ItemsProviderResult<FinanceItem>> GetFinanceItemsProvider(
         ItemsProviderRequest request,
         OperacionTyps filterType,

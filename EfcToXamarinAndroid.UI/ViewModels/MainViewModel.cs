@@ -37,6 +37,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         private readonly IQrCodeService _qrCodeService;
         private readonly IFilterService _filterService;
         private readonly IStatisticsService _statisticsService;
+        private readonly IDataManagementService _dataManagementService;
         private readonly AppConfiguration _appConfiguration;
 
         public OperacionTyps CurentType { get; private set; }
@@ -55,8 +56,12 @@ namespace EfcToXamarinAndroid.Core.ViewModels
 
         public Dictionary<int, string> MccCodes =>
             MccConfigurationManager.ConfigManager.MccConfigurationFromJson;
-        public List<FinanceItem> AllItems { get; private set; } = [];
-        public Dictionary<OperacionTyps, List<FinanceItem>> FilteredItems { get; private set; } = new();
+        public List<FinanceItem> AllItems 
+        { 
+            get => _dataManagementService.AllItems; 
+            private set => _dataManagementService.AllItems = value; 
+        }
+        public Dictionary<OperacionTyps, List<FinanceItem>> FilteredItems => _dataManagementService.FilteredItems;
 
         #region Статистические свойства (делегирование)
         public FlowStatisticsDto FlowStats => _statisticsService.FlowStats;
@@ -143,6 +148,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             _qrCodeService = qrCodeService;
             _filterService = new FilterService();
             _statisticsService = new StatisticsService(_filterService);
+            _dataManagementService = new DataManagementService(_statisticsService);
             var configManager = EfcToXamarinAndroid.Core.Configs.ManagerCore.ConfigurationManager.ConfigManager;
             _appConfiguration = configManager.BankConfigurationFromJson;
         }
@@ -205,34 +211,8 @@ namespace EfcToXamarinAndroid.Core.ViewModels
 
         public async Task LoadFinanceItemsAsync()
         {
-            var data = DatesRepositorio.DataItems ?? [];
-            _currentFilteredList = new(); // Invalidate cache to force list refresh everywhere
-
-            AllItems = data
-                .Select(item => new FinanceItem
-                {
-                    Id = item.Id,
-                    Date = item.Date,
-                    Sum = item.Sum,
-                    Description = item.Descripton,
-                    Title = item.Title,
-                    MccDescription = item.MccDeskription,
-                    MCC = item.MCC,
-                    UnreachableText = item.UnreachableText,
-                    OperationType = item.OperacionTyp,
-                    IsNewDataItem = item.IsNewDataItem,
-                    IsPotentialDuplicate = item.IsPotentialDuplicate,
-                    DuplicateScore = item.DuplicateScore,
-                    Balance = item.Balance,
-                    PendingQrCode = item.PendingQrCode
-                })
-                .OrderByDescending(x => x.Date)
-                .ToList();
-
+            await _dataManagementService.LoadFinanceItemsAsync(() => _statisticsService.UpdateStatistics(AllItems));
             UpdateFilteredCache();
-            UpdateStatistics();
-            DataUpdated?.Invoke(this, EventArgs.Empty);
-            await Task.CompletedTask;
         }
 
         /// <summary>
@@ -240,118 +220,27 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         /// </summary>
         public async Task DeleteTransactionsAsync(IEnumerable<int> ids)
         {
-            var idSet = ids.ToHashSet();
-            
-            // 1. Optimistic local update - remove from AllItems immediately
-            AllItems = AllItems.Where(x => !idSet.Contains(x.Id)).ToList();
-            UpdateFilteredCache();
-            UpdateStatistics();
-            DataUpdated?.Invoke(this, EventArgs.Empty);
-
-            // 2. Background: delete from Repository/DB
-            foreach (var id in idSet)
-            {
-                var dataItem = DatesRepositorio.DataItems.FirstOrDefault(x => x.Id == id);
-                if (dataItem != null)
-                {
-                    await DatesRepositorio.DeleteItem(dataItem);
-                }
-            }
+            await _dataManagementService.DeleteTransactionsAsync(
+                ids,
+                () => UpdateFilteredCache(),
+                () => _statisticsService.UpdateStatistics(AllItems),
+                () => DataUpdated?.Invoke(this, EventArgs.Empty));
         }
 
         /// <summary>
         /// Автоматически удаляет дубликаты на основе переданного уровня "жесткости"
-        /// Оставляет только одну, самую информативную или старую запись из обнаруженной группы дубликатов.
         /// </summary>
-        /// <returns>Количество удаленных транзакций</returns>
         public async Task<int> AutoResolveDuplicatesAsync(DuplicateSeverity severity)
         {
-            var duplicates = DatesRepositorio.DataItems
-                .Where(x => x.IsPotentialDuplicate)
-                .OrderBy(x => x.Date)
-                .ToList();
-
-            var toDeleteIds = new HashSet<int>();
-            var keepingIds = new HashSet<int>();
-
-            for (int i = 0; i < duplicates.Count; i++)
-            {
-                var current = duplicates[i];
-
-                // Проверяем, подходит ли по severity
-                bool meetsSeverity = severity switch
-                {
-                    DuplicateSeverity.RedOnly => current.DuplicateScore >= 0.8,
-                    DuplicateSeverity.RedAndOrange => current.DuplicateScore >= 0.4,
-                    _ => true
-                };
-
-                // Если уже решили удалить или сохранить – пропускаем
-                if (toDeleteIds.Contains(current.Id) || keepingIds.Contains(current.Id) || !meetsSeverity)
-                    continue;
-
-                var currentGroup = new List<DataItem> { current };
-
-                for (int j = i + 1; j < duplicates.Count; j++)
-                {
-                    var next = duplicates[j];
-
-                    if (toDeleteIds.Contains(next.Id) || keepingIds.Contains(next.Id)) 
-                        continue;
-
-                    var diffMinutes = Math.Abs((next.Date - current.Date).TotalMinutes);
-                    if (diffMinutes > 5) // Ограничение скользящего окна
-                        break;
-
-                    bool isSumMatch = (next.Sum == current.Sum || next.OldSum == current.Sum || next.Sum == current.OldSum);
-
-                    if (isSumMatch)
-                    {
-                        currentGroup.Add(next);
-                    }
-                }
-
-                // Из группы выбираем одну "лучшую" запись
-                if (currentGroup.Count > 1)
-                {
-                    var itemToKeep = currentGroup
-                        .OrderByDescending(x => x.Receipt != null)
-                        .ThenByDescending(x => !string.IsNullOrEmpty(x.PendingQrCode))
-                        .ThenByDescending(x => !string.IsNullOrEmpty(x.MccDeskription))
-                        .ThenBy(x => x.Date)
-                        .First();
-
-                    keepingIds.Add(itemToKeep.Id);
-
-                    foreach (var item in currentGroup.Where(x => x.Id != itemToKeep.Id))
-                    {
-                        toDeleteIds.Add(item.Id);
-                    }
-                }
-            }
-
-            if (toDeleteIds.Any())
-            {
-                await DeleteTransactionsAsync(toDeleteIds);
-                // Запускаем поиск заново, чтобы пересчитать статусы дубликатов у оставшихся
-                DatesRepositorio.ClearDuplicateFlags();
-                DatesRepositorio.SearchDuplicate();
-                await LoadFinanceItemsAsync();
-            }
-
-            return toDeleteIds.Count;
+            return await _dataManagementService.AutoResolveDuplicatesAsync(
+                severity,
+                async (ids) => await DeleteTransactionsAsync(ids),
+                () => DataUpdated?.Invoke(this, EventArgs.Empty));
         }
 
         private void UpdateFilteredCache()
         {
-            FilteredItems.Clear();
-            foreach (OperacionTyps type in Enum.GetValues(typeof(OperacionTyps)))
-            {
-                FilteredItems[type] = AllItems
-                    .Where(f => f.OperationType.ToString() == type.ToString())
-                    .ToList();
-            }
-
+            _dataManagementService.UpdateFilteredCache();
         }
 
         /// <summary>
@@ -367,11 +256,10 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             CurentType = type;
             var result = _filterService.GetFilteredItems(AllItems, type, out int count, out float sum);
 
-            // Обновляем базовые счетчики
             FiltredTransactionsCount = count;
             FiltredTransactionsSumm = sum;
 
-            _currentFilteredList = result.ToList();
+            _dataManagementService.SetCurrentFilteredList(result.ToList());
             return result;
         }
 
@@ -381,8 +269,9 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         /// </summary>
         public async Task RecalculateStatisticsAsync()
         {
+            var currentList = _dataManagementService.GetCurrentFilteredList();
             await _statisticsService.RecalculateStatisticsAsync(
-                _currentFilteredList,
+                currentList,
                 _filterService.ActiveDateRange,
                 CurentType,
                 AllItems);
@@ -789,25 +678,9 @@ namespace EfcToXamarinAndroid.Core.ViewModels
                 return MccCodes.FirstOrDefault(x => x.Key == type).Value;
         }
 
-        private List<FinanceItem> _currentFilteredList = new();
-
         public async ValueTask<ItemsProviderResult<FinanceItem>> GetFinanceItemsProvider(ItemsProviderRequest request, OperacionTyps filterType)
         {
-            // Если тип фильтра изменился, или кэш пуст (первый запуск), или запрос сдвигается за пределы (хотя лист в памяти полный)
-            // на самом деле MainLayout/Counter вызывает GetActiveItems() при смене таба или фильтра, 
-            // так что _currentFilteredList должен быть уже актуальным.
-            
-            // Но для надежности, если вдруг ItemsProvider вызвался раньше или без обновления:
-            if (_currentFilteredList == null || CurentType != filterType)
-            {
-                 // Это вызовет пересчет статистики, если таб сменился "неявно" (что вряд ли)
-                 _currentFilteredList = GetFilteredItems(filterType).ToList();
-            }
-
-            var totalCount = _currentFilteredList.Count;
-            var pagedItems = _currentFilteredList.Skip(request.StartIndex).Take(request.Count).ToList();
-
-            return new ItemsProviderResult<FinanceItem>(pagedItems, totalCount);
+            return await _dataManagementService.GetFinanceItemsProvider(request, filterType, GetFilteredItems);
         }
 
         /// <summary>
