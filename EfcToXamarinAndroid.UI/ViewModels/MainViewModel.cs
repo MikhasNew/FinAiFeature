@@ -262,19 +262,6 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         {
              _ = RecalculateStatisticsAsync();
         }
-        
-        public IEnumerable<string?> GetDeskriptions(OperacionTyps type)
-        {
-            if (FilteredItems.TryGetValue(type, out var deskrList))
-            {
-                var deskrps = deskrList.Select(x => x.Description).Distinct();
-                if (deskrps != null)
-                    return deskrps;
-            }
-
-            return Enumerable.Empty<string>();
-
-        }
 
         public async Task ProcessPdfFileAsync(string filePath)
         {
@@ -310,183 +297,29 @@ namespace EfcToXamarinAndroid.Core.ViewModels
 
         public async Task UpdateItemValueAsync(int id, FinanceItem item, Receipt? receipt = null, string? pendingQrCode = null)
         {
-            DataItem dataItem = new DataItem(item.OperationType, item.Date);
-
-            dataItem.Sum = item.Sum;
-            dataItem.Descripton = item.Description;
-            dataItem.Title = item.Title;
-            dataItem.MccDeskription = item.MccDescription;
-            dataItem.MCC = item.MCC;
-            dataItem.UnreachableText = item.UnreachableText;
-            dataItem.IsNewDataItem = item.IsNewDataItem;
-            dataItem.Balance = item.Balance;
-            dataItem.PendingQrCode = pendingQrCode; // Сохраняем QR-код для повторной проверки
-
-            int dataItemId = id;
-
-            if (id == 0)
-            {
-                // Note: AddDatas works with a list and internally updates items... 
-                // But AddDatas implementation in Repositorio is a bit complex with dedup.
-                // However, the 'newDataItems' list handling suggests it updates specific properties.
-                // The critical part is obtaining the ID of the newly inserted item. 
-                // DatesRepositorio.AddDatas does NOT return the ID directly easily.
-
-                // Workaround: We set a unique temporary ID (HashId) or use the object reference if possible, 
-                // but AddDatas creates NEW objects. 
-
-                // Better approach: We rely on the fact that AddDatas will add it to DataItems list. 
-                // We can find it by HashId or similar properties.
-                if (receipt != null)
-                {
-                    dataItem.Date = receipt.ReceiptDate;
-                }
-                await DatesRepositorio.AddDatas(new List<DataItem> { dataItem });
-                await RefreshData();
-                
-                // Find the item we just added. 
-                // Assumptions: exact Sum, Date, Description match.
-                var addedItem = DatesRepositorio.DataItems
-                    .OrderByDescending(x => x.Id)
-                    .FirstOrDefault(x => 
-                        x.Sum == dataItem.Sum && 
-                        x.Date == dataItem.Date &&
-                        x.Descripton == dataItem.Descripton);
-                        
-                if (addedItem != null)
-                {
-                    dataItemId = addedItem.Id;
-                }
-            }
-            else
-            {
-                await DatesRepositorio.UpdateItemValue(id, dataItem);
-            }
-
-            if (receipt != null && dataItemId != 0)
-            {
-                receipt.DataItemId = dataItemId;
-                await DatesRepositorio.SaveReceiptAsync(receipt);
-            }
+            await _itemOperationsService.UpdateItemValueAsync(id, item, receipt, pendingQrCode, RefreshData);
         }
 
         public async Task<bool> RetryReceiptAsync(FinanceItem item)
         {
-            if (string.IsNullOrEmpty(item.PendingQrCode)) return false;
-
-            try 
-            {
-                var data = EfcToXamarinAndroid.Core.Parsers.FnsQrParser.Parse(item.PendingQrCode);
-                if (string.IsNullOrEmpty(data.TransactionCode)) return false;
-
-                // Use date from QR or from item
-                var dateToUse = data.Date ?? item.Date;
-                
-                var receipt = await _qrCodeService.GetReceiptByTransactionCodeAsync(dateToUse, data.TransactionCode);
-                if (receipt != null)
-                {
-                    // Update item properties from receipt
-                    item.Sum = receipt.TotalSum;
-                    item.Description = receipt.Subject;
-                    item.PendingQrCode = null; // Clear pending code
-                    
-                    // Save changes to DataItem
-                    await UpdateItemValueAsync(item.Id, item, receipt, null);
-                    await RefreshData();
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"RetryReceiptAsync Error: {ex.Message}");
-            }
-            return false;
-        }
-        public async Task<FinanceItem> GetFinItem(int id)
-        {
-            var item = await DatesRepositorio.GetDataItem(id);
-            var finItem = new FinanceItem
-            {
-                Id = item.Id,
-                Date = item.Date,
-                Sum = item.Sum,
-                Description = item.Descripton,
-                Title = item.Title,
-                MccDescription = item.MccDeskription,
-                MCC = item.MCC,
-                UnreachableText = item.UnreachableText,
-                OperationType = item.OperacionTyp,
-                IsNewDataItem = item.IsNewDataItem,
-                Balance = item.Balance,
-                PendingQrCode = item.PendingQrCode
-            };
-            return finItem;
+            return await _itemOperationsService.RetryReceiptAsync(item, RefreshData);
         }
 
-        public async Task ResetFinItem(FinanceItem item)
-        {
-            var oldItem = await DatesRepositorio.GetDataItem(item.Id);
+        public async Task<FinanceItem> GetFinItem(int id) => await _itemOperationsService.GetFinItem(id);
 
-            item.Id = oldItem.Id;
-            item.Date = oldItem.Date;
-            item.Sum = oldItem.Sum;
-            item.Description = oldItem.Descripton;
-            item.Title = oldItem.Title;
-            item.MccDescription = oldItem.MccDeskription;
-            item.MCC = oldItem.MCC;
-            item.UnreachableText = oldItem.UnreachableText;
-            item.OperationType = oldItem.OperacionTyp;
-            item.IsNewDataItem = oldItem.IsNewDataItem;
-            item.Balance = oldItem.Balance;
-            item.PendingQrCode = oldItem.PendingQrCode;
+        public async Task ResetFinItem(FinanceItem item) => await _itemOperationsService.ResetFinItem(item);
 
-        }
+        public async Task<List<string>> GetTags() => await _itemOperationsService.GetTags();
+        
+        public IEnumerable<int> GetMccCodes(OperacionTyps type) => _itemOperationsService.GetMccCodes(type, FilteredItems);
+        
+        public IEnumerable<string> GetMccDeskriptons(OperacionTyps type) => _itemOperationsService.GetMccDeskriptons(type, FilteredItems);
 
-        public async Task<List<string>> GetTags()
-        {
-            return DatesRepositorio.GetTags();
-        }
-        public IEnumerable<int> GetMccCodes(OperacionTyps type)
-        {
-            if (FilteredItems.TryGetValue(type, out var mccList))
-            {
-                var mccs = mccList.Select(x => x.MCC).Distinct();
-                if (mccs != null)
-                    return mccs;
-            }
+        public int GetMccCodesByDeskription(string type) => _itemOperationsService.GetMccCodesByDeskription(type, AllItems, MccCodes);
+        
+        public string GetMccDeskriptonsByCode(int type) => _itemOperationsService.GetMccDeskriptonsByCode(type, AllItems, MccCodes);
 
-            return Enumerable.Empty<int>();
-
-        }
-        public IEnumerable<string> GetMccDeskriptons(OperacionTyps type)
-        {
-            if (FilteredItems.TryGetValue(type, out var mccDiskrList))
-            {
-                var mccDs = mccDiskrList.Select(x => x.MccDescription).Distinct();
-                if (mccDs != null)
-                    return mccDs;
-            }
-
-            return Enumerable.Empty<string>();
-
-        }
-
-        public int GetMccCodesByDeskription(string type)
-        {
-            var deskr = AllItems.FirstOrDefault(x => x.MccDescription == type);
-            if (deskr != null)
-                return deskr.MCC;
-            else
-               return MccCodes.FirstOrDefault(x => x.Value == type).Key;
-        }
-        public string GetMccDeskriptonsByCode(int type)
-        {
-            var deskr = AllItems.FirstOrDefault(x => x.MCC == type);
-            if (deskr!=null)
-                return deskr.MccDescription??string.Empty;
-            else
-                return MccCodes.FirstOrDefault(x => x.Key == type).Value;
-        }
+        public IEnumerable<string?> GetDeskriptions(OperacionTyps type) => _itemOperationsService.GetDeskriptions(type, FilteredItems);
 
         public async ValueTask<ItemsProviderResult<FinanceItem>> GetFinanceItemsProvider(ItemsProviderRequest request, OperacionTyps filterType)
         {
