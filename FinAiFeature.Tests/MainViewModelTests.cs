@@ -1,6 +1,8 @@
 using EfcToXamarinAndroid.Core;
+using EfcToXamarinAndroid.Core.Configs.ManagerCore;
 using EfcToXamarinAndroid.Core.Models;
 using EfcToXamarinAndroid.Core.Repository;
+using EfcToXamarinAndroid.Core.Services;
 using EfcToXamarinAndroid.Core.ViewModels;
 using EfcToXamarinAndroid.UI.Components.Models;
 using FluentAssertions;
@@ -23,6 +25,22 @@ namespace FinAiFeature.Tests;
 public class MainViewModelTests : MainViewModelTestBase
 {
     #region Тесты фильтрации
+
+    [Fact]
+    public void Constructor_ShouldPassLoadedConfigurationToSmsProcessingService()
+    {
+        var serviceField = typeof(MainViewModel).GetField(
+            "_smsProcessingService",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var smsService = serviceField!.GetValue(_viewModel).Should().BeOfType<SmsProcessingService>().Subject;
+        var configurationField = typeof(SmsProcessingService).GetField(
+            "_appConfiguration",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+        configurationField!.GetValue(smsService)
+            .Should()
+            .BeSameAs(ConfigurationManager.ConfigManager.BankConfigurationFromJson);
+    }
 
     [Fact]
     public void SetAdvancedFilters_ShouldApplyAllFilters()
@@ -51,7 +69,7 @@ public class MainViewModelTests : MainViewModelTestBase
     }
 
     [Fact]
-    public void ClearAdvancedFilters_ShouldResetAllFilters()
+    public void ClearAdvancedFilters_ShouldResetAdvancedFiltersAndApplyDefaultPeriod()
     {
         // Arrange
         _viewModel.SetAdvancedFilters(
@@ -62,7 +80,7 @@ public class MainViewModelTests : MainViewModelTestBase
         _viewModel.ClearAdvancedFilters();
 
         // Assert
-        _viewModel.ActiveDateRange.Should().BeNull();
+        _viewModel.ActiveDateRange.Should().NotBeNull();
         _viewModel.ActiveMinAmount.Should().BeNull();
         _viewModel.ActiveMaxAmount.Should().BeNull();
         _viewModel.ActiveDescription.Should().BeNull();

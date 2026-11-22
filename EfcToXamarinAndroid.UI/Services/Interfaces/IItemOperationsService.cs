@@ -20,7 +20,8 @@ public interface IItemOperationsService
         FinanceItem item,
         Receipt? receipt = null,
         string? pendingQrCode = null,
-        Func<Task>? refreshDataCallback = null);
+        Func<Task>? refreshDataCallback = null,
+        bool learnSmsOperationType = false);
 
     /// <summary>Повторяет попытку получения чека по QR-коду.</summary>
     Task<bool> RetryReceiptAsync(FinanceItem item, Func<Task> refreshDataCallback);

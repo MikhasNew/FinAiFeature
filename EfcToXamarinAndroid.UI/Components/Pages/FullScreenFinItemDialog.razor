@@ -81,9 +81,30 @@
 
     private async Task Submit()
     {
-        MudDialog.Close(DialogResult.Ok(_editItem));
-        await VM.UpdateItemValueAsync(Item.Id, _editItem, _receipt, _pendingQrCode);
-        NavManager.NavigateTo(NavManager.Uri, replace: true);
+        var learnSmsOperationType = false;
+        if (Item.OperationType == OperacionTyps.UNREACHABLE &&
+            _editItem.OperationType != OperacionTyps.UNREACHABLE &&
+            !string.IsNullOrWhiteSpace(_editItem.UnreachableOperationType) &&
+            !string.IsNullOrWhiteSpace(_editItem.SmsAddress))
+        {
+            var confirmed = await DialogService.ShowMessageBox(
+                "Запомнить тип SMS",
+                $"Связать фразу «{_editItem.UnreachableOperationType}» с типом «{_editItem.OperationType}» для отправителя {_editItem.SmsAddress}? Это также исправит уже импортированные операции с такой фразой.",
+                yesText: "Связать",
+                cancelText: "Только эту операцию");
+            learnSmsOperationType = confirmed == true;
+        }
+
+        try
+        {
+            await VM.UpdateItemValueAsync(Item.Id, _editItem, _receipt, _pendingQrCode, learnSmsOperationType);
+            MudDialog.Close(DialogResult.Ok(_editItem));
+            NavManager.NavigateTo(NavManager.Uri, replace: true);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось сохранить операцию: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task Cancel()
@@ -213,6 +234,8 @@
                 Title = Item.Title,
                 MCC = Item.MCC,
                 UnreachableText = Item.UnreachableText,
+                UnreachableOperationType = Item.UnreachableOperationType,
+                SmsAddress = Item.SmsAddress,
                 IsNewDataItem = Item.IsNewDataItem,
                 Balance = Item.Balance,
                 PendingQrCode = Item.PendingQrCode

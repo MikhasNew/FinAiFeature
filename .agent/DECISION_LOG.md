@@ -13,6 +13,38 @@ When you complete a task that involves a non-obvious fix, a change in architectu
 ## 🛠 Bug Fixes & Regressions
 *List of fixes for bugs that were difficult to diagnose or might recur.*
 
+### [2026-11-22] - SMS Service Received Null Bank Configuration
+- **Problem**: Existing Belarusbank SMS did not import on first app launch.
+- **Root Cause**: `MainViewModel` constructed `SmsProcessingService` and `ImportExportService` with `_appConfiguration` before assigning the configuration loaded by `ConfigurationManager`. The null configuration caused SMS initialization to skip its initial scan and receiver registration.
+- **Fix**: Load and validate `BankConfigurationFromJson` before constructing dependent services, and add a regression test that verifies the SMS service receives the loaded configuration. Startup failures remain visible through the existing UI error notification.
+- **Files**: `EfcToXamarinAndroid.UI/ViewModels/MainViewModel.cs`, `EfcToXamarinAndroid.UI/Services/SmsProcessingService.cs`, `FinAiFeature.Tests/MainViewModelTests.cs`
+
+### [2026-11-21] - SMS Not Parsed Automatically on Phone
+- **Problem**: Historical SMS were not parsed automatically after installing the app, and pull-to-refresh only reloaded existing database/cache data.
+- **Root Cause**:
+  1. `CheckPermissionsAsync()` returned the permission status captured before requesting it, so denied-at-check statuses could block SMS processing even after the user granted access.
+  2. SMS refresh used only `LoadFinanceItemsAsync()` and did not call the SMS reader.
+  3. Incoming-SMS handling saved parsed transactions but did not refresh the UI callback.
+- **Fix**:
+  1. Re-check permission results returned by request calls and base SMS processing on the SMS permission only.
+  2. Added a shared `ProcessSmsDataAsync()` refresh path that reads SMS, saves new transactions, reloads database state, and refreshes the UI.
+  3. Bound the app-bar refresh button and `MudPullToRefresh` to source refresh.
+  4. Made Android SMS address matching case-insensitive.
+- **Key gotcha**: `DatesRepositorio.AddDatas()` filters duplicates and updates static in-memory lists; UI refresh must run after the add operation.
+- **Files**: `EfcToXamarinAndroid.UI/Services/SmsProcessingService.cs`, `EfcToXamarinAndroid.UI/Components/Pages/Counter.razor`, `EfcToXamarinAndroid.UI/Components/Layout/MainLayout.razor`, `MauiWithMudBlazorUi/Platforms/Android/Services/AndroidSmsReader.cs`
+
+### [2026-11-22] - Alfa-Bank Startup SMS Dialog
+- **Problem**: Phone showed `Ошибка при запуске: Parsed operation type is null or empty. SmsNumber=Alfa-Bank`.
+- **Root Cause**:
+  1. The deployed APK was stale and contained the previous startup behavior.
+  2. Historical SMS could contain an operation type not matched by the configured Alfa-Bank regex.
+- **Fix**:
+  1. SMS parsing now converts unknown operation types to `UNREACHABLE` instead of skipping or throwing.
+  2. One malformed SMS is caught independently and does not interrupt startup.
+  3. Startup exceptions no longer use a blocking alert dialog.
+  4. Android release is built and deployed from a fresh ARM64 package.
+- **Verification**: Fresh installed UI dump shows the main app content and no `Сообщение`/`Ошибка при запуске` dialog.
+
 ### [2026-03-31] - SQLite Database Corruption (Error 11: Malformed Disk Image)
 - **Problem**: Database operations fail with `DbUpdateException` / `SqliteException (11): malformed disk image`. Hard reset UI dialog never appeared.
 - **Cause (Root)**: `DeleteAllItems()` had a broad `catch (Exception) { return false; }` that silently swallowed the `SqliteException`. The `ClearDatabaseAsync` caller only saw `success=false` and never reached the `HardReset` dialog. Additionally, `File.Delete()` would also fail because SQLite's connection pool keeps file handles alive even after `Dispose()`.
@@ -84,7 +116,28 @@ When you complete a task that involves a non-obvious fix, a change in architectu
   ```
 - **Testing**: Created 46 new unit tests (total: 52, 51 passing, 1 skipped). Tests cover FilterService, StatisticsService, and all MainViewModel public APIs via Moq + FluentAssertions.
 - **Key gotcha**: `DatesRepositorio` is a static class that holds global state. Services interact with it directly rather than through DI. This is a legacy constraint that should be addressed in a future migration to proper EF Core DI patterns.
-- **Files**: `EfcToXamarinAndroid.UI/Services/`, `EfcToXamarinAndroid.UI/Services/Interfaces/`, `FinAiFeature.Tests/FilterServiceTests.cs`, `FinAiFeature.Tests/StatisticsServiceTests.cs`, `EfcToXamarinAndroid.UI/ViewModels/MainViewModel.cs`
+
+### [2026-04-11] - Final Cleanup & Optimization of MainViewModel
+- **Context**: After the initial service extraction, MainViewModel was at ~408 lines. Several improvements were still needed to make it a truly thin orchestrator.
+- **Changes**:
+  1. **Extracted `ApplyDefaultPeriod`** into `StatisticsService` — moved ~50 lines of period calculation logic (Auto/Week/Month/HalfYear/Year) into the service that already handles time-based statistics.
+  2. **Removed unused direct dependencies** — `_smsReader`, `_fileService`, `_dataService`, `_permissionService`, `_qrCodeService` fields removed from MainViewModel (they're already encapsulated in services).
+  3. **Cleaned unused imports** — removed `EfcToXamarinAndroid.MigrationsHelper.Migrations`, `PermissionStatus` alias, and blank lines.
+  4. **Removed `StatisticsByOperationType`** — unused property that was never referenced in any UI component.
+  5. **Added `SubscribeToSmsReceived`** to `ISmsProcessingService` — eliminated direct `_smsReader.SmsReceived` access from ViewModel, completing the encapsulation boundary.
+- **Result**: MainViewModel reduced from ~408 to **~335 lines** (**-79%** from original 1568 lines).
+- **Final Architecture**:
+  ```
+  MainViewModel (~335 lines, pure orchestrator)
+      ├── IFilterService           (FilterService ~180 lines)
+      ├── IStatisticsService       (StatisticsService ~480 lines) + ApplyDefaultPeriod
+      ├── IDataManagementService   (DataManagementService ~200 lines)
+      ├── IImportExportService     (ImportExportService ~170 lines)
+      ├── ISmsProcessingService    (SmsProcessingService ~130 lines) + SubscribeToSmsReceived
+      └── IItemOperationsService   (ItemOperationsService ~200 lines)
+  ```
+- **Testing**: All 52 tests pass (51 passed, 1 skipped). No regressions introduced.
+- **Files**: `EfcToXamarinAndroid.UI/ViewModels/MainViewModel.cs`, `EfcToXamarinAndroid.UI/Services/StatisticsService.cs`, `EfcToXamarinAndroid.UI/Services/Interfaces/ISmsProcessingService.cs`, `EfcToXamarinAndroid.UI/Services/SmsProcessingService.cs`
 
 ### [2026-04-10] - UI-Driven Duplicate Resolution (AutoResolveDuplicatesAsync)
 - **Context**: Resolving duplicates was previously manual or implicitly missing an automatic batch processor. The user needed a way to resolve multiple found duplicates simultaneously based on their confidence score (diff in minutes).

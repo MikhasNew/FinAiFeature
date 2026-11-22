@@ -771,7 +771,7 @@
 
     private async Task RefreshAll()
     {
-        await VM.LoadFinanceItemsAsync();
+        await VM.ProcessSmsDataAsync();
         if (_virtualize != null)
         {
             await _virtualize.RefreshDataAsync();
@@ -858,5 +858,4 @@ public void OnScrollStepReached(string sentinelId, bool isHidden)
     }
 }
 }
-
 

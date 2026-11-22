@@ -11,7 +11,6 @@ This log tracks planned features and optimizations deferred for future developme
 
 ## 💾 Reliability & Data
 - **Automatic Backups**: Add a service to export `DataItemContext.db` to cloud storage (Google Drive, etc.) or a ZIP file.
-- **Solution Cleanup**: Rename `NavigationDrawerStarter.sln` to `FinAiFeature.sln` to reflect the new project name.
 
 ## 🏗 Refactoring Follow-ups
 - **Legacy Removal**: Execute deletions in `cleanup_list.md` after manual verification is successful.

@@ -132,14 +132,14 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             IQrCodeService qrCodeService)
         {
             _uiService = uiService;
+            _appConfiguration = ConfigurationManager.ConfigManager.BankConfigurationFromJson
+                ?? throw new InvalidOperationException("Конфигурация приложения не загружена.");
             _filterService = new FilterService();
             _statisticsService = new StatisticsService(_filterService);
             _dataManagementService = new DataManagementService(_statisticsService);
-            _importExportService = new ImportExportService(fileService, dataService, uiService, _appConfiguration!);
-            _smsProcessingService = new SmsProcessingService(smsReader, permissionService, dataService, uiService, _appConfiguration!);
+            _importExportService = new ImportExportService(fileService, dataService, uiService, _appConfiguration);
+            _smsProcessingService = new SmsProcessingService(smsReader, permissionService, dataService, uiService, _appConfiguration);
             _itemOperationsService = new ItemOperationsService(qrCodeService);
-            var configManager = ConfigurationManager.ConfigManager;
-            _appConfiguration = configManager.BankConfigurationFromJson;
         }
 
         public async Task InitializeAsync()
@@ -278,9 +278,15 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             await _importExportService.ClearDatabaseAsync(RefreshData);
         }
 
-        public async Task UpdateItemValueAsync(int id, FinanceItem item, Receipt? receipt = null, string? pendingQrCode = null)
+        public async Task UpdateItemValueAsync(
+            int id,
+            FinanceItem item,
+            Receipt? receipt = null,
+            string? pendingQrCode = null,
+            bool learnSmsOperationType = false)
         {
-            await _itemOperationsService.UpdateItemValueAsync(id, item, receipt, pendingQrCode, RefreshData);
+            await _itemOperationsService.UpdateItemValueAsync(
+                id, item, receipt, pendingQrCode, RefreshData, learnSmsOperationType);
         }
 
         public async Task<bool> RetryReceiptAsync(FinanceItem item)
@@ -331,5 +337,3 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         }
     }
 }
-
-

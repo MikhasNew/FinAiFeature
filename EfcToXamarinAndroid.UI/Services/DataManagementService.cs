@@ -46,6 +46,8 @@ public class DataManagementService : IDataManagementService
                 MccDescription = item.MccDeskription,
                 MCC = item.MCC,
                 UnreachableText = item.UnreachableText,
+                UnreachableOperationType = item.UnreachableOperacionTyp,
+                SmsAddress = item.SmsAdress,
                 OperationType = item.OperacionTyp,
                 IsNewDataItem = item.IsNewDataItem,
                 IsPotentialDuplicate = item.IsPotentialDuplicate,

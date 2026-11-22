@@ -13,6 +13,13 @@
         <MudSpacer />
         <MudText Typo="Typo.h6" Style="font-weight: bold;">Fin App</MudText>
         <MudSpacer />
+
+        <MudIconButton Icon="@Icons.Material.Filled.Refresh"
+                       Color="Color.Inherit"
+                       OnClick="@RefreshAll"
+                       Disabled="_isRefreshing"
+                       Title="Принудительно обновить SMS и данные"
+                       aria-label="Принудительно обновить SMS и данные" />
         
         <MudToggleIconButton @bind-Toggled="@_isDarkMode" 
                              Icon="@Icons.Material.Filled.DarkMode" 
@@ -48,12 +55,27 @@
     bool _filterDrawerOpen = false;
     private MudThemeProvider _mudThemeProvider;
     private bool _isDarkMode = true;
+    private bool _isRefreshing;
 
     private async Task RefreshAll()
     {
-        await EfcToXamarinAndroid.Core.Repository.DatesRepositorio.SetDatasFromDB();
-        await VM.LoadFinanceItemsAsync();
-        Snackbar.Add("Данные обновлены", Severity.Success);
+        if (_isRefreshing)
+            return;
+
+        _isRefreshing = true;
+        try
+        {
+            await VM.ProcessSmsDataAsync();
+            Snackbar.Add("SMS и данные обновлены", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось обновить данные: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isRefreshing = false;
+        }
     }
 
     void DrawerToggle()
@@ -88,5 +110,4 @@
         }
     };
 }
-
 

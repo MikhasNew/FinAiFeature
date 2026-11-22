@@ -1,3 +1,4 @@
+using System;
 using Android.Content;
 using Android.OS;
 using Android.Provider;
@@ -37,7 +38,8 @@ namespace MauiAppWithMudBlazor.Platforms.Android.Services
                         do
                         {
                             var address = c.GetString(c.GetColumnIndexOrThrow("address"));
-                            if (addressFilter.Select(x => x.SmsNumber).Contains(address))
+                            if (addressFilter.Any(x =>
+                                string.Equals(x.SmsNumber, address, StringComparison.OrdinalIgnoreCase)))
                             {
                                 var sms = new Sms();
                                 sms.setId(c.GetString(c.GetColumnIndexOrThrow("_id")));
@@ -114,5 +116,3 @@ namespace MauiAppWithMudBlazor.Platforms.Android.Services
         }
     }
 }
-
-

@@ -1,83 +1,142 @@
-<MudChipSet T="string" 
-            SelectionMode="SelectionMode.MultiSelection"
-            CheckMark="true"
-            OnClose="@ClosedChip"
-            SelectedValuesChanged="@_selectedChanged">
-    @foreach (KeyValuePair<string,bool> value in ChipValues)
-    {
-        if (value.Key != string.Empty)
+<div>
+    <MudText Typo="Typo.subtitle2" Class="mb-2">Теги</MudText>
+    <MudChipSet T="string"
+                SelectionMode="SelectionMode.MultiSelection"
+                CheckMark="true"
+                SelectedValuesChanged="OnSelectedValuesChanged">
+        @foreach (var entry in ChipValues ?? new Dictionary<string, bool>())
         {
-            <MudChip SelectedColor=Color.Primary Disabled="@(!Editable)" Text="@value.Key" Selected="@ChipValues[value.Key]"></MudChip>
+            if (!string.IsNullOrWhiteSpace(entry.Key))
+            {
+                <MudChip T="string"
+                         Value="@entry.Key"
+                         Text="@entry.Key"
+                         Selected="@entry.Value"
+                         SelectedColor="Color.Primary"
+                         Disabled="@(!Editable)"
+                         OnClose="@GetCloseCallback(entry.Key, entry.Value)" />
+            }
         }
-    }
-    @if (addChipVisible)
+    </MudChipSet>
+
+    @if (Editable && _showAddTag)
     {
-        <div class="mud-chip mud-chip-text mud-chip-size-medium mud-chip-color-info mud-clickable mud-ripple">
-            <input class="mud-chip-content no-border" @bind="@Labeltext" @onblur="HandleInputBlur" @oninput="UpdateText" />
-            <button onclick="@SaveChip" aria-label="Delete Chip" type="button" class="mud-button-root mud-icon-button mud-ripple mud-ripple-icon mud-icon-button-size-small mud-chip-close-button" _bl_64="">
-                <span class="mud-icon-button-label"><svg class="mud-icon-root mud-svg-icon mud-icon-size-small mud-chip-icon" focusable="false" viewBox="0 0 24 24" aria-hidden="true" role="img"><!--!--><path d="M0 0h24v24H0z" fill="none"></path><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"></path></svg></span>
-            </button>
+        <div class="d-flex align-center gap-2 mt-2">
+            <MudTextField T="string"
+                          @bind-Value="_newTag"
+                          Immediate="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Placeholder="Новый тег"
+                          HelperText="@_inputError"
+                          Error="@(!string.IsNullOrEmpty(_inputError))"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Label"
+                          Class="flex-grow-1" />
+            <MudIconButton Icon="@Icons.Material.Filled.Check"
+                           Color="Color.Primary"
+                           AriaLabel="Добавить тег"
+                           OnClick="SaveTagAsync" />
+            <MudIconButton Icon="@Icons.Material.Filled.Close"
+                           Color="Color.Default"
+                           AriaLabel="Отмена"
+                           OnClick="CancelAddTag" />
         </div>
     }
-    <div class="d-flex flex-column align-center">
-        <MudButton Disabled="@(!Editable)" StartIcon="@Icons.Material.Filled.Add" OnClick="Add">Add chip</MudButton>
-    </div>
-</MudChipSet>
+    else if (Editable)
+    {
+        <MudButton StartIcon="@Icons.Material.Filled.Add"
+                   Color="Color.Primary"
+                   Variant="Variant.Text"
+                   OnClick="StartAddingTag">
+            Добавить тег
+        </MudButton>
+    }
+</div>
 
 @code {
-    bool addChipVisible = false;
-    [CascadingParameter]
-    string Labeltext { get; set; } = string.Empty;
-    public EventCallback<int> CurrentLabelValueChanged { get; set; }
     [Parameter]
-    public Dictionary<string,bool> ChipValues { get; set; }
+    public Dictionary<string, bool> ChipValues { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     [Parameter]
     public EventCallback<Dictionary<string, bool>> ChipValuesChanged { get; set; }
-    private bool editable;
+
     [Parameter]
-    public bool Editable
-    {
-        get => editable;
-        set
-        {
-            editable = value;
-        }
-    }
-    private void SaveChip()
-    {
-        if (!string.IsNullOrEmpty(Labeltext) && ChipValues != null)
-        {
-            ChipValues.TryAdd(Labeltext, true);
-            ChipValuesChanged.InvokeAsync(ChipValues);
-        }
-        Labeltext = string.Empty;
-        addChipVisible = false;
-    }
-    private void HandleInputBlur(FocusEventArgs args)
-    {
-        SaveChip();
-    }
-    private void UpdateText(ChangeEventArgs e)
-    {
-        Labeltext = e.Value.ToString();
-    }
-    public void Add()
-    {
-        addChipVisible = true;
-    }
-    public void ClosedChip(MudChip<string> chip)
-    {
-        ChipValues.Remove(chip.Text);
-        ChipValuesChanged.InvokeAsync(ChipValues);
-    }
-    private void _selectedChanged(IReadOnlyCollection<string> selectedValues)
-    {
-        foreach (var key in ChipValues.Keys.ToList())
-            ChipValues[key] = selectedValues.Contains(key);
+    public bool Editable { get; set; }
 
-        ChipValuesChanged.InvokeAsync(ChipValues);
+    private bool _showAddTag;
+    private string _newTag = string.Empty;
+    private string? _inputError;
+
+    private void StartAddingTag()
+    {
+        _newTag = string.Empty;
+        _inputError = null;
+        _showAddTag = true;
     }
 
-   
-    
+    private void CancelAddTag()
+    {
+        _newTag = string.Empty;
+        _inputError = null;
+        _showAddTag = false;
+    }
+
+    private async Task SaveTagAsync()
+    {
+        var tag = _newTag.Trim();
+        if (tag.Length == 0)
+        {
+            CancelAddTag();
+            return;
+        }
+
+        if (tag.Any(char.IsWhiteSpace))
+        {
+            _inputError = "Используйте тег без пробелов.";
+            return;
+        }
+
+        var updatedValues = new Dictionary<string, bool>(
+            ChipValues ?? new Dictionary<string, bool>(),
+            StringComparer.OrdinalIgnoreCase);
+        var existingTag = updatedValues.Keys.FirstOrDefault(x =>
+            string.Equals(x, tag, StringComparison.OrdinalIgnoreCase));
+
+        if (existingTag == null)
+            updatedValues[tag] = true;
+        else
+            updatedValues[existingTag] = true;
+
+        await ChipValuesChanged.InvokeAsync(updatedValues);
+        CancelAddTag();
+    }
+
+    private async Task RemoveTagAsync(string tag)
+    {
+        var updatedValues = new Dictionary<string, bool>(
+            ChipValues ?? new Dictionary<string, bool>(),
+            StringComparer.OrdinalIgnoreCase);
+        updatedValues.Remove(tag);
+        await ChipValuesChanged.InvokeAsync(updatedValues);
+    }
+
+    private EventCallback<MudChip<string>> GetCloseCallback(string tag, bool isSelected)
+    {
+        return Editable && isSelected
+            ? EventCallback.Factory.Create<MudChip<string>>(this, _ => RemoveTagAsync(tag))
+            : default;
+    }
+
+    private async Task OnSelectedValuesChanged(IReadOnlyCollection<string> selectedValues)
+    {
+        var updatedValues = new Dictionary<string, bool>(
+            ChipValues ?? new Dictionary<string, bool>(),
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var tag in updatedValues.Keys.ToList())
+            updatedValues[tag] = selectedValues.Contains(tag, StringComparer.OrdinalIgnoreCase);
+
+        await ChipValuesChanged.InvokeAsync(updatedValues);
+    }
 }

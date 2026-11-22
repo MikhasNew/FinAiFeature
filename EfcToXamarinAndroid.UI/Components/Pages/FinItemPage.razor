@@ -11,6 +11,13 @@
     <MudGrid Class="pt-4">
         <MudItem xs="12" sm="12">
             <MudForm @ref="form" @bind-IsValid="@success" @bind-Errors="@errors">
+                @if (Item.OperationType == OperacionTyps.UNREACHABLE &&
+                     !string.IsNullOrWhiteSpace(Item.UnreachableOperationType))
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                        Неизвестный тип SMS: @Item.UnreachableOperationType
+                    </MudAlert>
+                }
                 <MudSelect Variant="Variant.Outlined"
                            T="OperacionTyps"
                            Dense="true"
@@ -119,8 +126,6 @@
     MudForm form;
 
     //public void Add() => ChipValues.Add("Value ");
-    public void ClosedChip(MudChip<string> chip) => ChipValues.Remove(chip.Text);
-
     private DateTime DateTimeValue
     {
         get => Item.Date;
@@ -155,14 +160,17 @@
         get => _chipValues;
         set
         {
-            _chipValues = value;
+            _chipValues = value ?? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             Item.Title = string.Join(" ", _chipValues.Where(x => x.Value).Select(x => x.Key));
         }
     }
 
+    private bool _lastEditable;
+    private int? _lastItemId;
+
     private async Task SyncChips()
     {
-        var dict = new Dictionary<string, bool>();
+        var dict = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         if (Editable)
         {
             var allTags = await VM.GetTags();
@@ -172,7 +180,7 @@
 
         if (!string.IsNullOrEmpty(Item.Title))
         {
-            var list = Item.Title.Split(" ").ToList().Distinct();
+            var list = Item.Title.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Distinct();
             foreach (var i in list)
             {
                 if (!dict.TryAdd(i, true))
@@ -184,10 +192,13 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_chipValues.Count == 0 || !Editable)
+        if (_lastItemId != Item.Id || _lastEditable != Editable || _chipValues.Count == 0)
         {
             await SyncChips();
         }
+
+        _lastItemId = Item.Id;
+        _lastEditable = Editable;
     }
 
 

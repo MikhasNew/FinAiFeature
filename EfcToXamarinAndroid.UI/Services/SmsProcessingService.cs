@@ -16,6 +16,7 @@ public class SmsProcessingService : ISmsProcessingService
     private readonly IDataService _dataService;
     private readonly IUIService _uiService;
     private readonly AppConfiguration _appConfiguration;
+    private Func<Task>? _refreshDataCallback;
 
     public SmsProcessingService(
         ISmsReader smsReader,
@@ -37,18 +38,19 @@ public class SmsProcessingService : ISmsProcessingService
         Action<EventHandler> onDataChangedSubscriber,
         Action<EventHandler<Sms>> onSmsReceivedSubscriber)
     {
+        _refreshDataCallback = refreshDataCallback;
         try
         {
             onSmsReceivedSubscriber(_smsReader_SmsReceived);
 
             // Запрашиваем разрешения уровня платформы
-            await CheckPermissionsAsync();
+            var permissionsGranted = await CheckPermissionsAsync();
 
             // Инициализация БД и загрузка данных
             await DatesRepositorio.SetDatasFromDB();
 
-            // Первичное сканирование SMS (если есть конфигурация)
-            if (_appConfiguration?.Banks != null)
+            // Первичное сканирование SMS только после подтверждения разрешения
+            if (permissionsGranted && _appConfiguration?.Banks != null)
             {
                 await ProcessSmsDataAsync();
                 // Запускаем прослушивание новых SMS
@@ -76,6 +78,10 @@ public class SmsProcessingService : ISmsProcessingService
             if (dataItems?.Any() == true)
             {
                 await DatesRepositorio.AddDatas(dataItems);
+                if (_refreshDataCallback != null)
+                {
+                    await _refreshDataCallback();
+                }
             }
         }
         catch (Exception ex)
@@ -91,12 +97,38 @@ public class SmsProcessingService : ISmsProcessingService
 
     public async Task ProcessSmsDataAsync()
     {
-        var smsList = await _smsReader.GetAllSmsAsync(_appConfiguration.Banks);
-        var dataItems = await _dataService.ParseSmsToDataItemsAsync(smsList, _appConfiguration.Banks);
-
-        if (dataItems?.Any() == true)
+        if (!await CheckPermissionsAsync())
         {
-            await DatesRepositorio.AddDatas(dataItems);
+            await _uiService.ShowToastAsync("Разрешение на чтение SMS не предоставлено");
+            return;
+        }
+
+        if (_appConfiguration?.Banks == null)
+        {
+            await _uiService.ShowToastAsync("Не настроены источники SMS");
+            return;
+        }
+
+        try
+        {
+            var smsList = await _smsReader.GetAllSmsAsync(_appConfiguration.Banks);
+            var dataItems = await _dataService.ParseSmsToDataItemsAsync(smsList, _appConfiguration.Banks);
+
+            if (dataItems?.Any() == true)
+            {
+                await DatesRepositorio.AddDatas(dataItems);
+            }
+
+            await DatesRepositorio.SetDatasFromDB();
+            if (_refreshDataCallback != null)
+            {
+                await _refreshDataCallback();
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"ProcessSmsDataAsync Error: {ex}");
+            await _uiService.ShowToastAsync($"Не удалось прочитать SMS: {ex.Message}");
         }
     }
 
@@ -108,22 +140,20 @@ public class SmsProcessingService : ISmsProcessingService
 
         if (smsPermission != PermissionStatus.Granted)
         {
-            await _permissionService.RequestSmsPermissionAsync();
+            smsPermission = await _permissionService.RequestSmsPermissionAsync();
         }
 
         if (storageReadPermission != PermissionStatus.Granted)
         {
-            await _permissionService.RequestStorageReadPermissionAsync();
+            storageReadPermission = await _permissionService.RequestStorageReadPermissionAsync();
         }
 
         if (storageWritePermission != PermissionStatus.Granted)
         {
-            await _permissionService.RequestStorageWritePermissionAsync();
+            storageWritePermission = await _permissionService.RequestStorageWritePermissionAsync();
         }
 
-        return smsPermission == PermissionStatus.Granted &&
-               storageReadPermission == PermissionStatus.Granted &&
-               storageWritePermission == PermissionStatus.Granted;
+        return smsPermission == PermissionStatus.Granted;
     }
 
     public void Dispose()

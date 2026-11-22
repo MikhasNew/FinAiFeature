@@ -88,6 +88,8 @@ namespace EfcToXamarinAndroid.UI.Components.Models
         public string? Icon { get; set; }
         public int MCC { get; set; }
         public string? UnreachableText { get; set; }
+        public string? UnreachableOperationType { get; set; }
+        public string? SmsAddress { get; set; }
         public bool IsNewDataItem { get; set; }
         public bool IsPotentialDuplicate { get; set; }
         public double DuplicateScore { get; set; }

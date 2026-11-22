@@ -46,7 +46,8 @@ Unit tests for parsers and core logic.
 
 ## 🔍 Critical Files for Navigation
 - [DataItemContext.cs](file:///d:/repo/NavigationDrawerStarterAiFeate-master/EfcToXamarinAndroid/DataItemContext.cs): Database schema.
-- [Parser.cs](file:///d:/repo/NavigationDrawerStarterAiFeate-master/EfcToXamarinAndroid/Parsers/Parser.cs): Core parsing engine.
+- [SmsTransactionParser.cs](file:///d:/repo/NavigationDrawerStarterAiFeate-master/EfcToXamarinAndroid/Parsers/SmsTransactionParser.cs): SMS parsing engine.
+- [PdfBankReportParser.cs](file:///d:/repo/NavigationDrawerStarterAiFeate-master/EfcToXamarinAndroid/Parsers/PdfBankReportParser.cs): PDF report parsing engine.
 - [MauiProgram.cs](file:///d:/repo/NavigationDrawerStarterAiFeate-master/MauiWithMudBlazorUi/MauiProgram.cs): Service registration.
 - [_Imports.razor](file:///d:/repo/NavigationDrawerStarterAiFeate-master/EfcToXamarinAndroid.UI/_Imports.razor): Shared namespaces for Blazor.
 
@@ -61,6 +62,8 @@ The repository contains specialized instructions for AI agents in `.agent/skills
 
 ## 🤖 AI Agent Tips
 - Read the instructions in `.agent/skills/<skill_name>/SKILL.md` before performing related tasks.
+- Follow [Android deployment and troubleshooting](../docs/ANDROID_DEPLOYMENT.md) when building, installing, or debugging on a device.
+- Follow the repository's [Copilot instructions](../.github/copilot-instructions.md) when handling sensitive data.
 - **Maintain the Development Log**: After completing a task with non-obvious fixes or technical decisions, **ALWAYS update [DECISION_LOG.md](file:///d:/repo/NavigationDrawerStarterAiFeate-master/.agent/DECISION_LOG.md)**. This prevents regression and helps your successor avoid your mistakes.
 - UI changes should primarily happen in `EfcToXamarinAndroid.UI` (Razor files).
 - The application stores its SQLite database on the device; check `DataItemContext` for path logic.

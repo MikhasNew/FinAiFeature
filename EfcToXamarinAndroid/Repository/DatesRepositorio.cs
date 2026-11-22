@@ -419,6 +419,38 @@ namespace EfcToXamarinAndroid.Core.Repository
             }
         }
 
+        public static async Task<int> ReclassifySmsTransactionsAsync(
+            string smsAddress,
+            string unreachableOperationType,
+            OperacionTyps operationType)
+        {
+            var matchingItems = DataItems
+                .Where(x =>
+                    x.OperacionTyp == OperacionTyps.UNREACHABLE &&
+                    string.Equals(x.SmsAdress, smsAddress, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(x.UnreachableOperacionTyp, unreachableOperationType, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            if (matchingItems.Count == 0)
+                return 0;
+
+            var matchingIds = matchingItems.Select(x => x.Id).ToArray();
+            using (var db = new DataItemContext(DbFullPath))
+            {
+                var records = await db.Cats.Where(x => matchingIds.Contains(x.Id)).ToListAsync();
+                foreach (var record in records)
+                    record.SetOperTyp(operationType);
+
+                await db.SaveChangesAsync();
+            }
+
+            foreach (var item in matchingItems)
+                item.SetOperTyp(operationType);
+
+            UpdateAutLists(DataItems);
+            return matchingItems.Count;
+        }
+
         public static async Task<DataItem> GetDataItem(int id)
         {
             return DataItems.SingleOrDefault(x => x.Id == id);

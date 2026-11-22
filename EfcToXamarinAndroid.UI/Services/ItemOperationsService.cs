@@ -36,6 +36,8 @@ public class ItemOperationsService : IItemOperationsService
             MccDescription = item.MccDeskription,
             MCC = item.MCC,
             UnreachableText = item.UnreachableText,
+            UnreachableOperationType = item.UnreachableOperacionTyp,
+            SmsAddress = item.SmsAdress,
             OperationType = item.OperacionTyp,
             IsNewDataItem = item.IsNewDataItem,
             Balance = item.Balance,
@@ -54,6 +56,8 @@ public class ItemOperationsService : IItemOperationsService
         item.MccDescription = oldItem.MccDeskription;
         item.MCC = oldItem.MCC;
         item.UnreachableText = oldItem.UnreachableText;
+        item.UnreachableOperationType = oldItem.UnreachableOperacionTyp;
+        item.SmsAddress = oldItem.SmsAdress;
         item.OperationType = oldItem.OperacionTyp;
         item.IsNewDataItem = oldItem.IsNewDataItem;
         item.Balance = oldItem.Balance;
@@ -65,8 +69,22 @@ public class ItemOperationsService : IItemOperationsService
         FinanceItem item,
         Receipt? receipt = null,
         string? pendingQrCode = null,
-        Func<Task>? refreshDataCallback = null)
+        Func<Task>? refreshDataCallback = null,
+        bool learnSmsOperationType = false)
     {
+        var existingItem = id == 0 ? null : await DatesRepositorio.GetDataItem(id);
+        if (learnSmsOperationType &&
+            existingItem?.OperacionTyp == OperacionTyps.UNREACHABLE &&
+            item.OperationType != OperacionTyps.UNREACHABLE &&
+            !string.IsNullOrWhiteSpace(existingItem.UnreachableOperacionTyp) &&
+            !string.IsNullOrWhiteSpace(existingItem.SmsAdress))
+        {
+            await LearnSmsOperationTypeAsync(
+                existingItem.SmsAdress,
+                existingItem.UnreachableOperacionTyp,
+                item.OperationType);
+        }
+
         DataItem dataItem = new DataItem(item.OperationType, item.Date);
         dataItem.Sum = item.Sum;
         dataItem.Descripton = item.Description;
@@ -115,6 +133,49 @@ public class ItemOperationsService : IItemOperationsService
         {
             await refreshDataCallback();
         }
+    }
+
+    private static async Task LearnSmsOperationTypeAsync(
+        string smsAddress,
+        string unreachableOperationType,
+        OperacionTyps operationType)
+    {
+        var configurationManager = ConfigurationManager.ConfigManager;
+        var bank = configurationManager.BankConfigurationFromJson.Banks.FirstOrDefault(x =>
+            string.Equals(x.SmsNumber, smsAddress, StringComparison.OrdinalIgnoreCase));
+        if (bank == null)
+            throw new InvalidOperationException($"Не найдена конфигурация SMS для отправителя {smsAddress}.");
+
+        string[] templates;
+        Action<string[]> updateTemplates;
+        switch (operationType)
+        {
+            case OperacionTyps.OPLATA:
+                templates = bank.PaymentTemplates ?? Array.Empty<string>();
+                updateTemplates = value => bank.PaymentTemplates = value;
+                break;
+            case OperacionTyps.ZACHISLENIE:
+                templates = bank.DepositTemplates ?? Array.Empty<string>();
+                updateTemplates = value => bank.DepositTemplates = value;
+                break;
+            case OperacionTyps.NALICHNYE:
+                templates = bank.CashTemplates ?? Array.Empty<string>();
+                updateTemplates = value => bank.CashTemplates = value;
+                break;
+            default:
+                throw new InvalidOperationException($"Нельзя связать SMS-фразу с типом операции {operationType}.");
+        }
+
+        if (!templates.Contains(unreachableOperationType, StringComparer.OrdinalIgnoreCase))
+        {
+            updateTemplates(templates.Append(unreachableOperationType).ToArray());
+            configurationManager.Save();
+        }
+
+        await DatesRepositorio.ReclassifySmsTransactionsAsync(
+            smsAddress,
+            unreachableOperationType,
+            operationType);
     }
 
     public async Task<bool> RetryReceiptAsync(FinanceItem item, Func<Task> refreshDataCallback)
