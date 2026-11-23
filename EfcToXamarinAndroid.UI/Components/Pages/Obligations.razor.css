@@ -1,0 +1,82 @@
+.obligations-page {
+    max-width: 760px;
+}
+
+.obligation-list-item {
+    border-radius: 14px;
+    overflow: hidden;
+}
+
+.obligation-summary {
+    min-height: 76px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.obligation-summary:active {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.obligation-type-icon {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 42px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 13px;
+    background: var(--mud-palette-action-default);
+    color: var(--mud-palette-text-primary);
+}
+
+.obligation-type-icon.repay {
+    color: var(--mud-palette-error);
+}
+
+.obligation-type-icon.receive {
+    color: var(--mud-palette-success);
+}
+
+.obligation-main {
+    min-width: 0;
+    flex: 1;
+}
+
+.obligation-name,
+.obligation-subtitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.obligation-balance {
+    flex: 0 0 auto;
+    text-align: right;
+    max-width: 42%;
+}
+
+.obligation-details {
+    background: var(--mud-palette-background);
+}
+
+@media (max-width: 480px) {
+    .obligation-summary {
+        gap: 8px;
+        padding: 8px;
+    }
+
+    .obligation-type-icon {
+        width: 36px;
+        height: 36px;
+        flex-basis: 36px;
+    }
+
+    .obligation-balance {
+        max-width: 38%;
+        font-size: 0.9rem;
+    }
+}

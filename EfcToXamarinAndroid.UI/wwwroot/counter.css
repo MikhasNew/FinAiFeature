@@ -197,6 +197,21 @@ html {
     color: var(--mud-palette-text-primary);
 }
 
+.pull-refresh-indicator {
+    height: 0;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--mud-palette-primary);
+    font-size: 0.875rem;
+    transition: height 0.12s ease-out;
+}
+
+.pull-refresh-indicator[data-state="refreshing"] {
+    height: 44px !important;
+}
+
 /* === СТИЛИ ТРАНЗАКЦИЙ (MyTItem) === */
 .content-body {
     display: flex;

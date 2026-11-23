@@ -1,0 +1,174 @@
+@using EfcToXamarinAndroid.Core
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_isEditing ? "Редактировать обязательство" : "Новое обязательство")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudForm @ref="_form">
+            <MudGrid Spacing="2" Class="pt-2">
+                <MudItem xs="12">
+                    <MudTextField T="string" Label="Название" Variant="Variant.Outlined"
+                                  Required="true" RequiredError="Укажите название."
+                                  @bind-Value="_model.Name" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="ObligationType" Label="Тип" Variant="Variant.Outlined"
+                               @bind-Value="_model.Type">
+                        <MudSelectItem Value="ObligationType.PersonalDebt">Личный долг</MudSelectItem>
+                        <MudSelectItem Value="ObligationType.Credit">Кредит</MudSelectItem>
+                        <MudSelectItem Value="ObligationType.Installment">Рассрочка</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="ObligationDirection" Label="Направление" Variant="Variant.Outlined"
+                               @bind-Value="_model.Direction">
+                        <MudSelectItem Value="ObligationDirection.IRepay">Я возвращаю</MudSelectItem>
+                        <MudSelectItem Value="ObligationDirection.IReceive">Мне возвращают</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="string" Label="Валюта (необязательно)" Variant="Variant.Outlined"
+                               @bind-Value="_selectedCurrency">
+                        <MudSelectItem Value="@string.Empty">Не указана</MudSelectItem>
+                        <MudSelectItem Value="@("BYN")">BYN</MudSelectItem>
+                        <MudSelectItem Value="@("USD")">USD</MudSelectItem>
+                        <MudSelectItem Value="@("EUR")">EUR</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="RepaymentMethod" Label="Погашение" Variant="Variant.Outlined"
+                               Value="_model.RepaymentMethod" ValueChanged="OnRepaymentMethodChanged"
+                               Disabled="_hasPayments">
+                        <MudSelectItem Value="RepaymentMethod.Flexible">Гибкое / без графика</MudSelectItem>
+                        <MudSelectItem Value="RepaymentMethod.Annuity">Аннуитетный платёж</MudSelectItem>
+                        <MudSelectItem Value="RepaymentMethod.Differentiated">Дифференцированные платежи</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudNumericField T="decimal" Label="Основной долг" Min="0.01m" Variant="Variant.Outlined"
+                                     Disabled="_hasPayments" @bind-Value="_model.PrincipalAmount" />
+                </MudItem>
+                @if (_model.RepaymentMethod != RepaymentMethod.Flexible)
+                {
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField T="decimal" Label="Годовая ставка, %" Min="0" Variant="Variant.Outlined"
+                                         Disabled="_hasPayments" @bind-Value="_model.AnnualInterestRate" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudDatePicker Label="Первый платёж" Variant="Variant.Outlined"
+                                       Disabled="_hasPayments" @bind-Date="_model.FirstPaymentDate" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField T="int?" Label="Срок, месяцев" Min="1" Max="600" Variant="Variant.Outlined"
+                                         Disabled="_hasPayments" @bind-Value="_model.TermMonths" />
+                    </MudItem>
+                }
+                else
+                {
+                    <MudItem xs="12" sm="6">
+                        <MudDatePicker Label="Срок возврата (необязательно)" Variant="Variant.Outlined"
+                                       @bind-Date="_model.FlexibleDueDate" />
+                    </MudItem>
+                }
+                @if (_hasPayments)
+                {
+                    <MudItem xs="12">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Условия графика заблокированы, поскольку уже есть записанные платежи. Название, тип,
+                            направление, валюта и заметка доступны для изменения.
+                        </MudText>
+                    </MudItem>
+                }
+                <MudItem xs="12">
+                    <MudTextField T="string" Label="Заметка" Variant="Variant.Outlined" Lines="2"
+                                  @bind-Value="_model.Notes" />
+                </MudItem>
+            </MudGrid>
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Отмена</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync">Сохранить</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public DebtObligation? Obligation { get; set; }
+
+    private MudForm _form = null!;
+    private DebtObligation _model = new();
+    private string _selectedCurrency = string.Empty;
+    private bool _hasPayments;
+    private bool _isEditing;
+
+    protected override void OnInitialized()
+    {
+        _isEditing = Obligation != null;
+        _hasPayments = Obligation?.Payments.Count > 0;
+        _model = Obligation == null
+            ? new DebtObligation
+            {
+                Name = string.Empty,
+                StartDate = DateTime.Today,
+                FirstPaymentDate = DateTime.Today.AddMonths(1),
+                TermMonths = 12,
+                RepaymentMethod = RepaymentMethod.Annuity
+            }
+            : new DebtObligation
+            {
+                Id = Obligation.Id,
+                Name = Obligation.Name,
+                Type = Obligation.Type,
+                Direction = Obligation.Direction,
+                Currency = Obligation.Currency,
+                PrincipalAmount = Obligation.PrincipalAmount,
+                AnnualInterestRate = Obligation.AnnualInterestRate,
+                RepaymentMethod = Obligation.RepaymentMethod,
+                StartDate = Obligation.StartDate,
+                FirstPaymentDate = Obligation.FirstPaymentDate,
+                TermMonths = Obligation.TermMonths,
+                FlexibleDueDate = Obligation.FlexibleDueDate,
+                Notes = Obligation.Notes
+            };
+        _selectedCurrency = _model.Currency ?? string.Empty;
+    }
+
+    private Task OnRepaymentMethodChanged(RepaymentMethod method)
+    {
+        _model.RepaymentMethod = method;
+        if (method == RepaymentMethod.Flexible)
+        {
+            _model.FirstPaymentDate = null;
+            _model.TermMonths = null;
+            _model.AnnualInterestRate = 0;
+        }
+        else
+        {
+            _model.FirstPaymentDate ??= DateTime.Today.AddMonths(1);
+            _model.TermMonths ??= 12;
+            _model.FlexibleDueDate = null;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private async Task SaveAsync()
+    {
+        await _form.Validate();
+        if (!_form.IsValid)
+            return;
+
+        _model.Name = _model.Name.Trim();
+        _model.Currency = string.IsNullOrWhiteSpace(_selectedCurrency) ? null : _selectedCurrency;
+        _model.Notes = string.IsNullOrWhiteSpace(_model.Notes) ? null : _model.Notes.Trim();
+        _model.StartDate = Obligation?.StartDate.Date ?? DateTime.Today;
+        MudDialog.Close(DialogResult.Ok(_model));
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

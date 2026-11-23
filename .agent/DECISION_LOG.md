@@ -13,6 +13,15 @@ When you complete a task that involves a non-obvious fix, a change in architectu
 ## 🛠 Bug Fixes & Regressions
 *List of fixes for bugs that were difficult to diagnose or might recur.*
 
+### [2026-11-22] - Debt Obligations and Pull-to-Refresh
+- **Problem**: The transaction page used an unresolved `MudPullToRefresh` tag (`RZ10012`), so the gesture did not refresh transaction sources. Debt tracking also needed to keep personal debts, loans, and installment plans out of ordinary income/expense totals.
+- **Decision**: Store obligations, installment schedules, and payment allocations in separate EF tables. Keep currencies independent; estimate monthly interest as nominal annual rate divided by 12; allocate regular payments to interest before principal; and recast remaining installments after early principal payments without shortening the agreed term. Flexible personal debts do not receive an automatic schedule.
+- **Reminders**: Schedule Android notifications three days before and on the next unpaid due date, advance to later installments after each alarm, restore alarms after reboot/package replacement, and use generic notification text without names or amounts to avoid exposing financial details on the lock screen. Android 13+ notification permission is requested when upcoming payments exist. `SetAndAllowWhileIdle` avoids exact-alarm access, so Android battery management may delay delivery.
+- **Pull-to-refresh**: Replace the unknown MudBlazor tag with a touch gesture that activates only when the transaction list is at its top; keep the carousel swipe area separate and route refresh through `ProcessSmsDataAsync()` so SMS sources are actually read.
+- **Obligations UI**: Keep the registry visually compact like the transaction list; open a dedicated dialog for add/edit and expand a row only for payment entry and the installment schedule. Once any payment is recorded, prevent edits to schedule-defining terms so payment history and balances cannot be silently rewritten.
+- **Key gotchas**: Apply the new SQLite migration through the existing `DataItemContext` migration path; do not treat principal repayment as an ordinary expense; do not sum balances across currencies; and retain fully paid schedule rows/payment history when recalculating future installments.
+- **Files**: `EfcToXamarinAndroid/Models/ObligationScheduleCalculator.cs`, `EfcToXamarinAndroid.UI/Services/ObligationService.cs`, `EfcToXamarinAndroid.UI/Components/Pages/Obligations.razor`, `EfcToXamarinAndroid.UI/Components/Pages/Counter.razor`, `MauiWithMudBlazorUi/Platforms/Android/Services/AndroidObligationReminderService.cs`
+
 ### [2026-11-22] - SMS Service Received Null Bank Configuration
 - **Problem**: Existing Belarusbank SMS did not import on first app launch.
 - **Root Cause**: `MainViewModel` constructed `SmsProcessingService` and `ImportExportService` with `_appConfiguration` before assigning the configuration loaded by `ConfigurationManager`. The null configuration caused SMS initialization to skip its initial scan and receiver registration.

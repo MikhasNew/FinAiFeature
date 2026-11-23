@@ -179,6 +179,133 @@ namespace EfcToXamarinAndroid.MigrationsHelper.Migrations
                     b.ToTable("ReceiptItems");
                 });
 
+            modelBuilder.Entity("EfcToXamarinAndroid.Core.DebtObligation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("AnnualInterestRate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Direction")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("FirstPaymentDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("FlexibleDueDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("PrincipalAmount")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RepaymentMethod")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("StartDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("TermMonths")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DebtObligations");
+                });
+
+            modelBuilder.Entity("EfcToXamarinAndroid.Core.DebtInstallment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DebtObligationId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("DueDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("InterestAmount")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("PaidInterest")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("PaidPrincipal")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("PrincipalAmount")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DueDate");
+
+                    b.HasIndex("DebtObligationId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("DebtInstallments");
+                });
+
+            modelBuilder.Entity("EfcToXamarinAndroid.Core.DebtPayment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("DebtInstallmentId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DebtObligationId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("InterestAmount")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("PaidAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("PrincipalAmount")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DebtInstallmentId");
+
+                    b.HasIndex("DebtObligationId", "PaidAt");
+
+                    b.ToTable("DebtPayments");
+                });
+
             modelBuilder.Entity("EfcToXamarinAndroid.Core.SybCategory", b =>
                 {
                     b.Property<int>("Id")
@@ -227,11 +354,46 @@ namespace EfcToXamarinAndroid.MigrationsHelper.Migrations
                         .HasForeignKey("DataItemId");
                 });
 
+            modelBuilder.Entity("EfcToXamarinAndroid.Core.DebtInstallment", b =>
+                {
+                    b.HasOne("EfcToXamarinAndroid.Core.DebtObligation", "DebtObligation")
+                        .WithMany("Installments")
+                        .HasForeignKey("DebtObligationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("DebtObligation");
+                });
+
+            modelBuilder.Entity("EfcToXamarinAndroid.Core.DebtPayment", b =>
+                {
+                    b.HasOne("EfcToXamarinAndroid.Core.DebtInstallment", "DebtInstallment")
+                        .WithMany()
+                        .HasForeignKey("DebtInstallmentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("EfcToXamarinAndroid.Core.DebtObligation", "DebtObligation")
+                        .WithMany("Payments")
+                        .HasForeignKey("DebtObligationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("DebtInstallment");
+                    b.Navigation("DebtObligation");
+                });
+
             modelBuilder.Entity("EfcToXamarinAndroid.Core.DataItem", b =>
                 {
                     b.Navigation("Receipt");
 
                     b.Navigation("SubCategorys");
+                });
+
+            modelBuilder.Entity("EfcToXamarinAndroid.Core.DebtObligation", b =>
+                {
+                    b.Navigation("Installments");
+
+                    b.Navigation("Payments");
                 });
 
             modelBuilder.Entity("EfcToXamarinAndroid.Core.Receipt", b =>

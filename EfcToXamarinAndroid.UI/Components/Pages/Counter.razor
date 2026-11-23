@@ -284,7 +284,6 @@
     @* Маячок на 120px *@
     <div id="sentinel-120" style="position: absolute; top: 240px; height: 1px; width: 1px;"></div>
 
-        <MudPullToRefresh RefreshFunc="@RefreshAll">
             @* Прозрачный блок, через который мы управляем каруселью *@
             <div class="header-spacer">
                 <MudSwipeArea OnSwipeEnd="SwipeEndAsync" Class="swipe-catcher" />
@@ -316,6 +315,7 @@
                     </div>
                 </div>
 
+                <div id="pull-refresh-indicator" class="pull-refresh-indicator" role="status" aria-live="polite"></div>
                 @if (VM.IsFiltred)
                 {
                     <div class="px-2 mb-4 d-flex align-center gap-2 flex-wrap">
@@ -355,7 +355,6 @@
                 </div>
                 <div style="height: 100px;"></div>
             </div>
-        </MudPullToRefresh>
     </div>
 
 
@@ -451,7 +450,7 @@
 </script>
 @using EfcToXamarinAndroid.UI.Helpers
 @using System.Globalization
-@implements IDisposable
+@implements IAsyncDisposable
 
 @code {
     private DotNetObjectReference<Counter>? _objRef;
@@ -499,6 +498,7 @@
         {
             _objRef = DotNetObjectReference.Create(this);
             await JSRuntime.InvokeVoidAsync("initScrollObserver", _objRef);
+            await JSRuntime.InvokeVoidAsync("initTransactionPullToRefresh", _objRef);
 
             _isInitialized = true;
             await VM.InitializeAsync();
@@ -556,12 +556,20 @@
         catch (Exception) { /* Ignore disposal errors */ }
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         VM.DataUpdated -= HandleDataUpdated;
         VM.DataFiltred -= HandleDataFiltred;
 
         NavManager.LocationChanged -= HandleLocationChanged;
+
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("disposeTransactionPullToRefresh");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
 
         _objRef?.Dispose();
 
@@ -769,15 +777,25 @@
         }
     }
 
-    private async Task RefreshAll()
+    [JSInvokable]
+    public async Task RefreshTransactionsFromPull()
     {
-        await VM.ProcessSmsDataAsync();
-        if (_virtualize != null)
+        try
         {
-            await _virtualize.RefreshDataAsync();
-        }
+            await VM.ProcessSmsDataAsync();
+            if (_virtualize != null)
+            {
+                await _virtualize.RefreshDataAsync();
+            }
 
-        await InvokeAsync(StateHasChanged);
+            await InvokeAsync(StateHasChanged);
+            Snackbar.Add("Источники транзакций обновлены", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось обновить транзакции: {ex.Message}", Severity.Error);
+            throw;
+        }
     }
 
     private void OnScroll(EventArgs e)

@@ -1,0 +1,382 @@
+@page "/obligations"
+@using EfcToXamarinAndroid.Core
+@using EfcToXamarinAndroid.UI.Components.Dialogs
+@using EfcToXamarinAndroid.UI.Services
+@inject ObligationService ObligationService
+@inject IObligationReminderService ReminderService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-4 obligations-page">
+    <div class="d-flex justify-space-between align-center mb-3">
+        <div>
+            <MudText Typo="Typo.h4">Обязательства</MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                Долги, кредиты и рассрочки
+            </MudText>
+        </div>
+        <MudIconButton Icon="@Icons.Material.Filled.Add"
+                       Color="Color.Primary"
+                       Size="Size.Large"
+                       aria-label="Добавить обязательство"
+                       OnClick="CreateObligationAsync" />
+    </div>
+
+    @if (_loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_obligations.Count == 0)
+    {
+        <MudPaper Class="pa-5 text-center" Elevation="0">
+            <MudIcon Icon="@Icons.Material.Outlined.AccountBalance" Size="Size.Large" Color="Color.Secondary" />
+            <MudText Typo="Typo.body1" Class="mt-2">Пока нет обязательств</MudText>
+            <MudButton Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="CreateObligationAsync" Class="mt-2">
+                Добавить долг или кредит
+            </MudButton>
+        </MudPaper>
+    }
+    else
+    {
+        @foreach (var obligation in _obligations)
+        {
+            var expanded = _expandedObligationIds.Contains(obligation.Id);
+            var next = GetNextUnpaidInstallment(obligation);
+            <MudPaper @key="obligation.Id" Class="obligation-list-item mb-2" Elevation="1">
+                <div class="obligation-summary" @onclick="@(() => ToggleExpanded(obligation.Id))">
+                    <div class="obligation-type-icon @(obligation.Direction == ObligationDirection.IRepay ? "repay" : "receive")">
+                        <MudIcon Icon="@GetTypeIcon(obligation.Type)" />
+                    </div>
+                    <div class="obligation-main">
+                        <div class="d-flex align-center gap-2">
+                            <MudText Typo="Typo.subtitle1" Class="obligation-name">@obligation.Name</MudText>
+                            @if (IsOverdue(obligation, next))
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Filled">
+                                    Просрочен
+                                </MudChip>
+                            }
+                        </div>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="obligation-subtitle">
+                            @TypeLabel(obligation.Type) · @DirectionLabel(obligation.Direction)
+                            @if (next != null)
+                            {
+                                <span> · платёж @next.DueDate.ToString("d")</span>
+                            }
+                            else if (obligation.FlexibleDueDate.HasValue)
+                            {
+                                <span> · срок @obligation.FlexibleDueDate.Value.ToString("d")</span>
+                            }
+                        </MudText>
+                    </div>
+                    <div class="obligation-balance">
+                        <MudText Typo="Typo.subtitle1">@Money(obligation.OutstandingPrincipal, obligation.Currency)</MudText>
+                        @if (obligation.OutstandingInterest > 0)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                + @Money(obligation.OutstandingInterest, obligation.Currency) проценты
+                            </MudText>
+                        }
+                    </div>
+                    <span @onclick:stopPropagation="true">
+                        <MudIconButton Icon="@(expanded ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                                       Size="Size.Small"
+                                       aria-label="@(expanded ? "Свернуть" : "Подробнее")"
+                                       OnClick="@(() => ToggleExpanded(obligation.Id))" />
+                    </span>
+                </div>
+
+                @if (expanded)
+                {
+                    <MudDivider />
+                    <div class="obligation-details pa-3">
+                        <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                @Money(obligation.OutstandingPrincipal, obligation.Currency) основной долг
+                                @if (obligation.RepaymentMethod != RepaymentMethod.Flexible)
+                                {
+                                    <span> · @RepaymentLabel(obligation.RepaymentMethod) · @obligation.AnnualInterestRate.ToString("N2")% годовых</span>
+                                }
+                            </MudText>
+                            <MudIconButton Icon="@Icons.Material.Outlined.Edit"
+                                           Size="Size.Small"
+                                           aria-label="Редактировать обязательство"
+                                           OnClick="@(() => EditObligationAsync(obligation))" />
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(obligation.Notes))
+                        {
+                            <MudText Typo="Typo.body2" Class="mb-3">@obligation.Notes</MudText>
+                        }
+
+                        @if (next != null)
+                        {
+                            <MudAlert Severity="@(IsOverdue(obligation, next) ? Severity.Error : Severity.Info)"
+                                      Dense="true" Class="mb-3">
+                                @(IsOverdue(obligation, next) ? "Просрочено" : "Следующий платёж"):
+                                @Money(next.RemainingAmount, obligation.Currency) · @next.DueDate.ToString("d")
+                            </MudAlert>
+                        }
+                        else if (obligation.RepaymentMethod == RepaymentMethod.Flexible && obligation.FlexibleDueDate.HasValue)
+                        {
+                            <MudAlert Severity="@(IsOverdue(obligation, null) ? Severity.Error : Severity.Info)"
+                                      Dense="true" Class="mb-3">
+                                Срок возврата: @obligation.FlexibleDueDate.Value.ToString("d")
+                                @if (IsOverdue(obligation, null))
+                                {
+                                    <span> · просрочено</span>
+                                }
+                            </MudAlert>
+                        }
+
+                        @if (obligation.OutstandingPrincipal > 0)
+                        {
+                            <MudGrid Spacing="2" Class="mb-3">
+                                @if (obligation.RepaymentMethod != RepaymentMethod.Flexible)
+                                {
+                                    <MudItem xs="12" sm="6">
+                                        <MudSelect T="int?" Label="Платёж по графику" Margin="Margin.Dense"
+                                                   Variant="Variant.Outlined"
+                                                   @bind-Value="_selectedInstallmentIds[obligation.Id]">
+                                            @foreach (var installment in obligation.Installments.Where(x => !x.IsPaid).OrderBy(x => x.Number))
+                                            {
+                                                <MudSelectItem T="int?" Value="@((int?)installment.Id)">
+                                                    №@installment.Number · @installment.DueDate.ToString("d") · @Money(installment.RemainingAmount, obligation.Currency)
+                                                </MudSelectItem>
+                                            }
+                                        </MudSelect>
+                                    </MudItem>
+                                }
+                                <MudItem xs="12" sm="@(obligation.RepaymentMethod == RepaymentMethod.Flexible ? 8 : 3)">
+                                    <MudNumericField T="decimal" Label="Оплачено" Min="0.01m" Margin="Margin.Dense"
+                                                     Variant="Variant.Outlined"
+                                                     @bind-Value="_paymentAmounts[obligation.Id]" />
+                                </MudItem>
+                                @if (obligation.RepaymentMethod != RepaymentMethod.Flexible)
+                                {
+                                    <MudItem xs="12" sm="3">
+                                        <MudNumericField T="decimal" Label="Досрочно в основной долг" Min="0"
+                                                         Margin="Margin.Dense" Variant="Variant.Outlined"
+                                                         @bind-Value="_extraPrincipalAmounts[obligation.Id]" />
+                                    </MudItem>
+                                }
+                                <MudItem xs="12" Class="d-flex justify-end">
+                                    <MudButton Color="Color.Secondary" Variant="Variant.Outlined"
+                                               OnClick="@(() => RecordPaymentAsync(obligation))">
+                                        Записать оплату
+                                    </MudButton>
+                                </MudItem>
+                            </MudGrid>
+                        }
+
+                        @if (obligation.Installments.Count > 0)
+                        {
+                            <MudExpansionPanels Elevation="0">
+                                <MudExpansionPanel Text="График платежей">
+                                    <MudTable Items="obligation.Installments.OrderBy(x => x.Number)"
+                                              Dense="true" Hover="true" Striped="true">
+                                        <HeaderContent>
+                                            <MudTh>№</MudTh>
+                                            <MudTh>Срок</MudTh>
+                                            <MudTh>Платёж</MudTh>
+                                            <MudTh>Осталось</MudTh>
+                                            <MudTh>Статус</MudTh>
+                                        </HeaderContent>
+                                        <RowTemplate>
+                                            <MudTd DataLabel="№">@context.Number</MudTd>
+                                            <MudTd DataLabel="Срок">@context.DueDate.ToString("d")</MudTd>
+                                            <MudTd DataLabel="Платёж">@Money(context.Amount, obligation.Currency)</MudTd>
+                                            <MudTd DataLabel="Осталось">@Money(context.RemainingAmount, obligation.Currency)</MudTd>
+                                            <MudTd DataLabel="Статус">@InstallmentStatus(context)</MudTd>
+                                        </RowTemplate>
+                                    </MudTable>
+                                </MudExpansionPanel>
+                            </MudExpansionPanels>
+                        }
+                    </div>
+                }
+            </MudPaper>
+        }
+
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
+            Графики оценочные: банковский расчёт может отличаться из-за дат начисления и комиссий.
+            Пени не начисляются. Суммы в разных валютах не суммируются; напоминания могут задерживаться режимом энергосбережения.
+        </MudAlert>
+    }
+</MudContainer>
+
+@code {
+    private List<DebtObligation> _obligations = new();
+    private readonly HashSet<int> _expandedObligationIds = new();
+    private readonly Dictionary<int, int?> _selectedInstallmentIds = new();
+    private readonly Dictionary<int, decimal> _paymentAmounts = new();
+    private readonly Dictionary<int, decimal> _extraPrincipalAmounts = new();
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync() => await RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        _loading = true;
+        try
+        {
+            _obligations = await ObligationService.GetAllAsync();
+            foreach (var obligation in _obligations)
+            {
+                var availableInstallmentIds = obligation.Installments
+                    .Where(x => !x.IsPaid)
+                    .Select(x => (int?)x.Id)
+                    .ToHashSet();
+                if (!_selectedInstallmentIds.TryGetValue(obligation.Id, out var selected) ||
+                    !availableInstallmentIds.Contains(selected))
+                    _selectedInstallmentIds[obligation.Id] = availableInstallmentIds.FirstOrDefault();
+
+                _paymentAmounts.TryAdd(obligation.Id, 0);
+                _extraPrincipalAmounts.TryAdd(obligation.Id, 0);
+            }
+
+            await ReminderService.RescheduleAsync(_obligations);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось загрузить обязательства: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task CreateObligationAsync()
+    {
+        var result = await ShowEditDialogAsync(null);
+        if (result is not DebtObligation obligation)
+            return;
+
+        try
+        {
+            await ObligationService.CreateAsync(obligation);
+            Snackbar.Add("Обязательство добавлено.", Severity.Success);
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось добавить обязательство: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task EditObligationAsync(DebtObligation obligation)
+    {
+        var result = await ShowEditDialogAsync(obligation);
+        if (result is not DebtObligation edited)
+            return;
+
+        try
+        {
+            await ObligationService.UpdateAsync(edited);
+            Snackbar.Add("Изменения сохранены.", Severity.Success);
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось сохранить изменения: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task<DebtObligation?> ShowEditDialogAsync(DebtObligation? obligation)
+    {
+        var parameters = new DialogParameters<ObligationEditDialog>
+        {
+            { dialog => dialog.Obligation, obligation }
+        };
+        var options = new DialogOptions
+        {
+            CloseOnEscapeKey = true,
+            FullWidth = true,
+            MaxWidth = MaxWidth.Small,
+            CloseButton = true
+        };
+        var dialog = await DialogService.ShowAsync<ObligationEditDialog>(
+            obligation == null ? "Новое обязательство" : "Редактирование",
+            parameters,
+            options);
+        var result = await dialog.Result;
+        return result is { Canceled: false, Data: DebtObligation data } ? data : null;
+    }
+
+    private async Task RecordPaymentAsync(DebtObligation obligation)
+    {
+        if (_paymentAmounts[obligation.Id] <= 0)
+        {
+            Snackbar.Add("Укажите сумму оплаты.", Severity.Warning);
+            return;
+        }
+
+        try
+        {
+            _selectedInstallmentIds.TryGetValue(obligation.Id, out var installmentId);
+            await ObligationService.RecordPaymentAsync(
+                obligation.Id,
+                obligation.RepaymentMethod == RepaymentMethod.Flexible ? null : installmentId,
+                _paymentAmounts[obligation.Id],
+                obligation.RepaymentMethod == RepaymentMethod.Flexible ? 0 : _extraPrincipalAmounts[obligation.Id]);
+            Snackbar.Add("Оплата записана.", Severity.Success);
+            _paymentAmounts[obligation.Id] = 0;
+            _extraPrincipalAmounts[obligation.Id] = 0;
+            _expandedObligationIds.Add(obligation.Id);
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось записать оплату: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void ToggleExpanded(int obligationId)
+    {
+        if (!_expandedObligationIds.Add(obligationId))
+            _expandedObligationIds.Remove(obligationId);
+    }
+
+    private static DebtInstallment? GetNextUnpaidInstallment(DebtObligation obligation) =>
+        obligation.Installments
+            .Where(x => !x.IsPaid)
+            .OrderBy(x => x.DueDate)
+            .FirstOrDefault();
+
+    private static bool IsOverdue(DebtObligation obligation, DebtInstallment? next) =>
+        next != null
+            ? next.DueDate.Date < DateTime.Today
+            : obligation.RepaymentMethod == RepaymentMethod.Flexible &&
+              obligation.OutstandingPrincipal > 0 &&
+              obligation.FlexibleDueDate?.Date < DateTime.Today;
+
+    private static string InstallmentStatus(DebtInstallment installment) =>
+        installment.IsPaid ? "Оплачен" :
+        installment.DueDate.Date < DateTime.Today ? "Просрочен" : "Ожидает";
+
+    private static string Money(decimal amount, string? currency) =>
+        $"{amount:N2}{(string.IsNullOrWhiteSpace(currency) ? string.Empty : $" {currency}")}";
+
+    private static string TypeLabel(ObligationType type) => type switch
+    {
+        ObligationType.PersonalDebt => "Долг",
+        ObligationType.Credit => "Кредит",
+        ObligationType.Installment => "Рассрочка",
+        _ => type.ToString()
+    };
+
+    private static string DirectionLabel(ObligationDirection direction) =>
+        direction == ObligationDirection.IRepay ? "возвращаю" : "мне возвращают";
+
+    private static string RepaymentLabel(RepaymentMethod method) =>
+        method == RepaymentMethod.Annuity ? "аннуитет" : "дифференцированный";
+
+    private static string GetTypeIcon(ObligationType type) => type switch
+    {
+        ObligationType.Credit => Icons.Material.Filled.AccountBalance,
+        ObligationType.Installment => Icons.Material.Filled.CreditCard,
+        _ => Icons.Material.Filled.Handshake
+    };
+}

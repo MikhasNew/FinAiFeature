@@ -35,6 +35,14 @@ namespace MauiAppWithMudBlazor
             builder.Services.AddSingleton(config);
             builder.Services.AddSingleton<EfcToXamarinAndroid.Core.Parsers.ReceiptParser>(new EfcToXamarinAndroid.Core.Parsers.ReceiptParser(config.ReceiptConfigurations));
             builder.Services.AddSingleton<IQrCodeService, QrCodeService>();
+            builder.Services.AddSingleton<EfcToXamarinAndroid.UI.Services.ObligationService>();
+#if ANDROID
+            builder.Services.AddSingleton<EfcToXamarinAndroid.UI.Services.IObligationReminderService,
+                MauiAppWithMudBlazor.Platforms.Android.Services.AndroidObligationReminderService>();
+#else
+            builder.Services.AddSingleton<EfcToXamarinAndroid.UI.Services.IObligationReminderService,
+                EfcToXamarinAndroid.UI.Services.NoOpObligationReminderService>();
+#endif
 
             // Load Google OAuth secrets
             try

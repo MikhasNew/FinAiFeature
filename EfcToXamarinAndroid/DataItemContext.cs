@@ -9,6 +9,9 @@ namespace EfcToXamarinAndroid.Core
         public DbSet<DataItem>? Cats { get; set; }
         public DbSet<Receipt>? Receipts { get; set; }
         public DbSet<ReceiptItem>? ReceiptItems { get; set; }
+        public DbSet<DebtObligation> DebtObligations => Set<DebtObligation>();
+        public DbSet<DebtInstallment> DebtInstallments => Set<DebtInstallment>();
+        public DbSet<DebtPayment> DebtPayments => Set<DebtPayment>();
 
         private string DatabasePath { get; set; }
 
@@ -34,6 +37,34 @@ namespace EfcToXamarinAndroid.Core
 
             modelBuilder.Entity<DataItem>()
                 .HasIndex(x => x.OperacionTyp);
+
+            modelBuilder.Entity<DebtObligation>()
+                .HasMany(x => x.Installments)
+                .WithOne(x => x.DebtObligation)
+                .HasForeignKey(x => x.DebtObligationId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<DebtObligation>()
+                .HasMany(x => x.Payments)
+                .WithOne(x => x.DebtObligation)
+                .HasForeignKey(x => x.DebtObligationId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<DebtInstallment>()
+                .HasMany<DebtPayment>()
+                .WithOne(x => x.DebtInstallment)
+                .HasForeignKey(x => x.DebtInstallmentId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<DebtInstallment>()
+                .HasIndex(x => new { x.DebtObligationId, x.Number })
+                .IsUnique();
+
+            modelBuilder.Entity<DebtInstallment>()
+                .HasIndex(x => x.DueDate);
+
+            modelBuilder.Entity<DebtPayment>()
+                .HasIndex(x => new { x.DebtObligationId, x.PaidAt });
         }
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
