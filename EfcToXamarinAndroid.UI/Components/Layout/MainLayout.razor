@@ -1,11 +1,17 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
 @inject EfcToXamarinAndroid.Core.ViewModels.MainViewModel VM
 @inject ISnackbar Snackbar
+@inject EfcToXamarinAndroid.Core.Diagnostics.DiagnosticsService Diagnostics
+@inject IDialogService DialogService
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
 
 <MudThemeProvider @ref="@_mudThemeProvider" @bind-IsDarkMode="@_isDarkMode" Theme="_theme" />
 <MudDialogProvider />
 <MudSnackbarProvider />
 <MudPopoverProvider />
+<JsErrorBridge />
 
 <MudLayout>
     <MudAppBar Dense="true" Elevation="4" Color="Color.Primary" Style="background: var(--premium-gradient);">
@@ -20,7 +26,13 @@
                        Disabled="_isRefreshing"
                        Title="Принудительно обновить SMS и данные"
                        aria-label="Принудительно обновить SMS и данные" />
-        
+
+        <MudIconButton Icon="@Icons.Material.Filled.Feedback"
+                       Color="Color.Inherit"
+                       OnClick="@((e) => OpenFeedbackAsync())"
+                       Title="Обратная связь"
+                       aria-label="Обратная связь" />
+
         <MudToggleIconButton @bind-Toggled="@_isDarkMode" 
                              Icon="@Icons.Material.Filled.DarkMode" 
                              ToggledIcon="@Icons.Material.Filled.LightMode" 
@@ -46,7 +58,9 @@
     </MudDrawer>
 
     <MudMainContent>
-        @Body
+        <AppErrorBoundary>
+            @Body
+        </AppErrorBoundary>
     </MudMainContent>
 </MudLayout>
 
@@ -57,10 +71,34 @@
     private bool _isDarkMode = true;
     private bool _isRefreshing;
 
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+
+        var screen = ToScreen(Navigation.Uri);
+        Diagnostics.SetScreen(screen);
+        Diagnostics.Breadcrumb("app.start", new Dictionary<string, object?> { ["screen"] = screen });
+
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        var screen = ToScreen(e.Location);
+        Diagnostics.SetScreen(screen);
+        Diagnostics.Breadcrumb("navigate", new Dictionary<string, object?> { ["screen"] = screen });
+    }
+
+    private static string ToScreen(string uri) =>
+        Uri.TryCreate(uri, UriKind.Absolute, out var parsed) ? parsed.PathAndQuery : uri;
+
     private async Task RefreshAll()
     {
         if (_isRefreshing)
             return;
+
+        using var correlation = Diagnostics.BeginCorrelation("RefreshAll");
+        Diagnostics.Breadcrumb("refresh.all");
 
         _isRefreshing = true;
         try
@@ -70,12 +108,19 @@
         }
         catch (Exception ex)
         {
+            Diagnostics.LogError("MainLayout.RefreshAllFailed", ex);
             Snackbar.Add($"Не удалось обновить данные: {ex.Message}", Severity.Error);
         }
         finally
         {
             _isRefreshing = false;
         }
+    }
+
+    private async Task OpenFeedbackAsync()
+    {
+        var options = await ResponsiveDialogOptions.ForFormAsync(JS);
+        await DialogService.ShowAsync<FeedbackDialog>("Обратная связь", new DialogParameters(), options);
     }
 
     void DrawerToggle()
@@ -86,6 +131,11 @@
     void FilterDrawerToggle()
     {
         _filterDrawerOpen = !_filterDrawerOpen;
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
     }
 
     private MudTheme _theme = new MudTheme()
@@ -110,4 +160,3 @@
         }
     };
 }
-

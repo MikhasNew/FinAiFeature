@@ -63,10 +63,14 @@
                 <MudPaper Class="pa-3" Outlined="true">
                     @foreach (var param in _tempParams)
                     {
-                        <div class="d-flex gap-2 mb-2 align-center">
-                            <MudTextField @bind-Value="param.ApiName" Label="Имя в API" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <div class="qr-param-row">
+                            <div class="qr-param-field">
+                                <MudTextField @bind-Value="param.ApiName" Label="Имя в API" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </div>
                             <MudIcon Icon="@Icons.Material.Filled.ArrowForward" />
-                            <MudTextField @bind-Value="param.QrName" Label="Группа из QR" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            <div class="qr-param-field">
+                                <MudTextField @bind-Value="param.QrName" Label="Группа из QR" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </div>
                             <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => RemoveParam(param))" Size="Size.Small" />
                         </div>
                     }

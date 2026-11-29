@@ -6,6 +6,7 @@ using EfcToXamarinAndroid.UI.Components.Models;
 using FluentAssertions;
 using Moq;
 using MudBlazor;
+using System.Globalization;
 using Xunit;
 
 namespace FinAiFeature.Tests;
@@ -113,6 +114,53 @@ public class FilterServiceTests
 
         result.Should().HaveCount(1);
         result.First().Description.Should().Contain("Пятёрочка");
+    }
+
+    [Theory]
+    [InlineData("ТАКСИ")]
+    [InlineData("транспорт")]
+    [InlineData("метка")]
+    [InlineData("BELARUSBANK")]
+    public void GetFilteredItems_WithGlobalSearch_ShouldMatchAcrossTransactionFields(string search)
+    {
+        var items = CreateTestItems();
+        items[4].Title = "метка";
+        items[4].SmsAddress = "Belarusbank";
+        _filterService.SetAdvancedFilters(null, null, null, null, null, null, globalSearch: search);
+
+        var result = _filterService.GetFilteredItems(items, OperacionTyps.None, out _, out _);
+
+        result.Should().ContainSingle().Which.Id.Should().Be(5);
+    }
+
+    [Fact]
+    public void SetAdvancedFilters_ShouldNormalizeGlobalSearchAndClearIt()
+    {
+        _filterService.SetAdvancedFilters(null, null, null, null, null, null, globalSearch: "  магазин  ");
+
+        _filterService.ActiveGlobalSearch.Should().Be("магазин");
+        _filterService.IsAdvancedFilterActive.Should().BeTrue();
+
+        _filterService.ClearAdvancedFilters(() => { });
+
+        _filterService.ActiveGlobalSearch.Should().BeNull();
+        _filterService.IsAdvancedFilterActive.Should().BeFalse();
+    }
+
+    [Fact]
+    public void GetFilteredItems_WithGlobalSearch_ShouldMatchAmountAndDate()
+    {
+        var items = CreateTestItems();
+
+        _filterService.SetAdvancedFilters(null, null, null, null, null, null, globalSearch: "1500");
+        var amountResult = _filterService.GetFilteredItems(items, OperacionTyps.None, out _, out _);
+        amountResult.Should().ContainSingle().Which.Id.Should().Be(1);
+
+        _filterService.SetAdvancedFilters(
+            null, null, null, null, null, null,
+            globalSearch: items[0].Date.ToString("d", CultureInfo.CurrentCulture));
+        var dateResult = _filterService.GetFilteredItems(items, OperacionTyps.None, out _, out _);
+        dateResult.Should().ContainSingle().Which.Id.Should().Be(1);
     }
 
     [Fact]

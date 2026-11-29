@@ -1,0 +1,21 @@
+.qr-param-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.qr-param-field {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+
+@media (max-width: 600px) {
+    .qr-param-row {
+        flex-wrap: wrap;
+    }
+
+    .qr-param-field {
+        flex-basis: calc(50% - 24px);
+    }
+}

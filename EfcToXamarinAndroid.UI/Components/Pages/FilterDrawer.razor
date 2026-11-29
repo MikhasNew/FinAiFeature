@@ -6,22 +6,38 @@
 <div class="pa-4" style="min-width: 300px;">
     <MudText Typo="Typo.h6" Class="mb-4">Фильтры</MudText>
 
-    <MudDateRangePicker Label="Период" @bind-DateRange="DateRange" Margin="Margin.Dense" Variant="Variant.Outlined" />
-
-    <MudNumericField T="decimal?" Label="Мин сумма" @bind-Value="MinAmount" Margin="Margin.Dense" Variant="Variant.Outlined" Class="mt-3" />
-    <MudNumericField T="decimal?" Label="Макс сумма" @bind-Value="MaxAmount" Margin="Margin.Dense" Variant="Variant.Outlined" Class="mt-2" />
-
-    @* Фильтр по Описанию (Текст из СМС) *@
-    <MudTextField T="string" Label="Поиск по описанию"
-                  @bind-Value="Description"
-                  Class="mt-3"
+    <MudTextField T="string" Label="Глобальный поиск"
+                  @bind-Value="GlobalSearch"
+                  Placeholder="Описание, категория, тег..."
+                  HelperText="Поиск по описанию, категории, тегу, отправителю, сумме и дате."
                   Margin="Margin.Dense"
                   Variant="Variant.Outlined"
                   Clearable="true"
-                  Adornment="Adornment.End"
-                  AdornmentIcon="@Icons.Material.Filled.Search" />
+                  Adornment="Adornment.Start"
+                  AdornmentIcon="@Icons.Material.Filled.Search"
+                  Class="mb-3" />
 
-    @* Фильтр по Категории (MCC Description) *@
+    <MudDateRangePicker Label="Период" @bind-DateRange="DateRange" Margin="Margin.Dense"
+                        Variant="Variant.Outlined" HelperText="Границы периода включаются в результат." />
+
+    <MudNumericField T="decimal?" Label="Мин. сумма" @bind-Value="MinAmount" Margin="Margin.Dense"
+                     Variant="Variant.Outlined" Class="mt-3" HelperText="Не меньше указанного значения." />
+    <MudNumericField T="decimal?" Label="Макс. сумма" @bind-Value="MaxAmount" Margin="Margin.Dense"
+                     Variant="Variant.Outlined" Class="mt-2" HelperText="Не больше указанного значения." />
+
+    <MudAutocomplete T="string" Label="Описание операции"
+                     @bind-Value="Description"
+                     SearchFunc="@SearchDescriptions"
+                     ResetValueOnEmptyText="true"
+                     CoerceText="true"
+                     Clearable="true"
+                     Margin="Margin.Dense"
+                     Variant="Variant.Outlined"
+                     Class="mt-3"
+                     DebounceInterval="250"
+                     MaxItems="10"
+                     HelperText="Подсказки из операций; можно ввести любой фрагмент." />
+
     <MudAutocomplete T="string" Label="Категория"
                      @bind-Value="MccDescription"
                      SearchFunc="@SearchMccCategories"
@@ -30,10 +46,12 @@
                      Clearable="true"
                      Margin="Margin.Dense"
                      Variant="Variant.Outlined"
-                     Class="mt-3" />
+                     Class="mt-3"
+                     DebounceInterval="250"
+                     MaxItems="10"
+                     HelperText="Выберите категорию из списка операций." />
 
-    @* Фильтр по Тегам (Из Title) *@
-    <MudAutocomplete T="string" Label="Тэг"
+    <MudAutocomplete T="string" Label="Тег"
                      @bind-Value="Tag"
                      SearchFunc="@SearchTags"
                      ResetValueOnEmptyText="true"
@@ -41,9 +59,15 @@
                      Clearable="true"
                      Margin="Margin.Dense"
                      Variant="Variant.Outlined"
-                     Class="mt-3" />
+                     Class="mt-3"
+                     DebounceInterval="250"
+                     MaxItems="10"
+                     HelperText="Подсказки по тегам; текст ищется внутри значения." />
 
-    <MudSwitch T="bool" @bind-Value="ShowDuplicates" Color="Color.Warning" Label="Только дубликаты" Class="mt-4" />
+    <MudTooltip Text="Показывает только операции, которые отмечены как возможные дубликаты.">
+        <MudSwitch T="bool" @bind-Value="ShowDuplicates" Color="Color.Warning"
+                   Label="Только дубликаты" Class="mt-4" />
+    </MudTooltip>
 
     <div class="d-flex justify-space-between mt-6">
         <MudButton Variant="Variant.Text" OnClick="Clear" Color="Color.Error">Сбросить</MudButton>
@@ -61,6 +85,7 @@
     private string? Description { get; set; }
     private string? MccDescription { get; set; }
     private string? Tag { get; set; }
+    private string? GlobalSearch { get; set; }
     private bool ShowDuplicates { get; set; }
 
     protected override void OnParametersSet()
@@ -74,40 +99,68 @@
             Description = VM.ActiveDescription;
             MccDescription = VM.ActiveMccDescription;
             Tag = VM.ActiveTag;
+            GlobalSearch = VM.ActiveGlobalSearch;
             ShowDuplicates = VM.ActiveShowDuplicates;
         }
     }
 
-    // Поиск для Autocomplete Категорий
-    private async Task<IEnumerable<string>> SearchMccCategories(string value, CancellationToken token)
+    private Task<IEnumerable<string>> SearchDescriptions(string value, CancellationToken token)
     {
-        var allMccDescriptions = VM.AllItems
-            .Where(x => !string.IsNullOrEmpty(x.MccDescription))
-            .Select(x => x.MccDescription!)
-            .Distinct()
-            .OrderBy(x => x)
-            .ToList();
+        token.ThrowIfCancellationRequested();
+        IEnumerable<string> descriptions = VM.AllItems
+            .Select(x => x.Description)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => x!)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
 
-        if (string.IsNullOrEmpty(value))
-            return allMccDescriptions;
+        if (!string.IsNullOrWhiteSpace(value))
+            descriptions = descriptions.Where(x => x.Contains(value, StringComparison.OrdinalIgnoreCase));
 
-        return allMccDescriptions.Where(x => x.Contains(value, StringComparison.InvariantCultureIgnoreCase));
+        return Task.FromResult(descriptions.Take(10));
     }
 
-    // Метод поиска тегов
+    private Task<IEnumerable<string>> SearchMccCategories(string value, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        IEnumerable<string> allMccDescriptions = VM.AllItems
+            .Where(x => !string.IsNullOrEmpty(x.MccDescription))
+            .Select(x => x.MccDescription!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x);
+
+        if (!string.IsNullOrWhiteSpace(value))
+            allMccDescriptions = allMccDescriptions.Where(x => x.Contains(value, StringComparison.OrdinalIgnoreCase));
+
+        return Task.FromResult(allMccDescriptions.Take(10));
+    }
+
     private async Task<IEnumerable<string>> SearchTags(string value, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         var allTags = await VM.GetTags();
+        token.ThrowIfCancellationRequested();
 
-        if (string.IsNullOrEmpty(value))
-            return allTags;
+        IEnumerable<string> filteredTags = allTags
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
 
-        return allTags.Where(x => x.Contains(value, StringComparison.InvariantCultureIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(value))
+            filteredTags = filteredTags.Where(x => x.Contains(value, StringComparison.OrdinalIgnoreCase));
+
+        return filteredTags.Take(10);
     }
 
     private async Task Apply()
     {
-        VM.SetAdvancedFilters(DateRange, MinAmount, MaxAmount, Description, MccDescription, Tag, showDuplicates: ShowDuplicates);
+        VM.SetAdvancedFilters(
+            DateRange,
+            MinAmount,
+            MaxAmount,
+            Description,
+            MccDescription,
+            Tag,
+            showDuplicates: ShowDuplicates,
+            globalSearch: GlobalSearch);
         await OpenChanged.InvokeAsync(false);
     }
 
@@ -121,6 +174,7 @@
         Description = null;
         MccDescription = null;
         Tag = null;
+        GlobalSearch = null;
         ShowDuplicates = false;
 
         await OpenChanged.InvokeAsync(false);

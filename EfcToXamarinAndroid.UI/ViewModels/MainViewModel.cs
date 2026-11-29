@@ -41,6 +41,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         public string? ActiveDescription => _filterService.ActiveDescription;
         public string? ActiveMccDescription => _filterService.ActiveMccDescription;
         public string? ActiveTag => _filterService.ActiveTag;
+        public string? ActiveGlobalSearch => _filterService.ActiveGlobalSearch;
         public bool ActiveShowDuplicates => _filterService.ActiveShowDuplicates;
         public bool IsAdvancedFilterActive => _filterService.IsAdvancedFilterActive;
         public bool IsFiltred => _filterService.IsAdvancedFilterActive;
@@ -102,9 +103,10 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         /// Применяет все фильтры одновременно.
         /// </summary>
         public void SetAdvancedFilters(DateRange? range, decimal? minAmount, decimal? maxAmount,
-                               string? description, string? mccDescription, string? tag, string? mcc = null, bool showDuplicates = false)
+                               string? description, string? mccDescription, string? tag, string? mcc = null,
+                               bool showDuplicates = false, string? globalSearch = null)
         {
-            _filterService.SetAdvancedFilters(range, minAmount, maxAmount, description, mccDescription, tag, mcc, showDuplicates);
+            _filterService.SetAdvancedFilters(range, minAmount, maxAmount, description, mccDescription, tag, mcc, showDuplicates, globalSearch);
         }
 
         /// <summary>

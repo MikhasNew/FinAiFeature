@@ -2,6 +2,8 @@ using EfcToXamarinAndroid.UI.Components;
 using MudBlazor.Services;
 using EfcToXamarinAndroid.Core.Services;
 using EfcToXamarinAndroid.Core.ViewModels;
+using EfcToXamarinAndroid.Core.Diagnostics;
+using WebDebugger;
 using EfcToXamarinAndroid.UI.Services;
 using EfcToXamarinAndroid.Core;
 
@@ -34,6 +36,29 @@ builder.Services.AddSingleton<IPermissionService, WebPermissionService>();
 
 // Email & Receipt Services
 builder.Services.AddSingleton(provider => EfcToXamarinAndroid.Core.Configs.ManagerCore.ConfigurationManager.ConfigManager.BankConfigurationFromJson);
+
+// Local-only structured diagnostics shared by the web host and the Razor UI.
+var diagnosticsPaths = new WebAppStoragePaths(Path.Combine(
+    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    "FinAiFeature",
+    "web"));
+var diagnosticsSettings = EfcToXamarinAndroid.Core.Configs.ManagerCore.ConfigurationManager
+    .ConfigManager.BankConfigurationFromJson?.Diagnostics ?? new DiagnosticsSettings();
+var diagnosticsOptions = new DiagnosticsOptions
+{
+    RootDirectory = Path.Combine(diagnosticsPaths.AppDataDirectory, "diagnostics"),
+    Enabled = diagnosticsSettings.Enabled,
+    PrivacyMode = diagnosticsSettings.ToPrivacyMode(),
+    MaxLogFiles = Math.Max(1, diagnosticsSettings.MaxLogFiles),
+    RetentionDays = Math.Max(1, diagnosticsSettings.RetentionDays)
+};
+var diagnostics = new DiagnosticsService(diagnosticsOptions, diagnosticsPaths);
+builder.Services.AddSingleton<IAppStoragePaths>(diagnosticsPaths);
+builder.Services.AddSingleton(diagnosticsOptions);
+builder.Services.AddSingleton(diagnostics);
+builder.Services.AddSingleton<IAppLogger>(diagnostics);
+builder.Services.AddSingleton<IDiagnosticsFileSharer, NoOpDiagnosticsFileSharer>();
+builder.Logging.AddProvider(new DiagnosticsLoggerProvider(diagnostics, diagnosticsOptions));
 // Assuming ReceiptParser needs a list of ReceiptConfigurations which is inside AppConfiguration now
 builder.Services.AddScoped<EfcToXamarinAndroid.Core.Parsers.ReceiptParser>(provider => 
 {
@@ -49,6 +74,39 @@ builder.Services.AddScoped<OAuthService>();
 
 var app = builder.Build();
 
+DiagnosticsRuntime.Initialize(diagnostics);
+
+AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+    diagnostics.LogFatal("AppDomain.UnhandledException", args.ExceptionObject as Exception);
+
+TaskScheduler.UnobservedTaskException += (_, args) =>
+{
+    diagnostics.LogFatal("TaskScheduler.UnobservedTaskException", args.Exception);
+    args.SetObserved();
+};
+
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Exception exception)
+    {
+        diagnostics.LogFatal(
+            "Web.PipelineUnhandled",
+            exception,
+            $"{context.Request.Method} {context.Request.Path}",
+            new Dictionary<string, object?>
+            {
+                ["method"] = context.Request.Method,
+                ["path"] = context.Request.Path.Value,
+                ["statusCode"] = context.Response.StatusCode
+            });
+        throw;
+    }
+});
+
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
@@ -62,6 +120,11 @@ app.UseStaticFiles();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
+app.MapGet("/api/diagnostics/export", async (DiagnosticsService service) =>
+{
+    var path = await service.ExportZipAsync();
+    return Results.File(path, "application/zip", Path.GetFileName(path));
+});
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

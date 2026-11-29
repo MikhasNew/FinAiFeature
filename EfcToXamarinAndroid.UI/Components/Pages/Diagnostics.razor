@@ -1,0 +1,434 @@
+@page "/diagnostics"
+@using EfcToXamarinAndroid.Core.Configs.ManagerCore
+
+@* Gradient Header *@
+<div class="settings-page-header">
+    <MudText Typo="Typo.h5" Style="color: white; font-weight: 700;">Диагностика</MudText>
+    <MudText Typo="Typo.caption" Style="color: rgba(255,255,255,0.7);">Локальные логи, ошибки и обратная связь</MudText>
+</div>
+
+<div class="settings-content-sheet">
+    <div class="settings-section">
+        <div class="settings-section-title">
+            <MudIcon Icon="@Icons.Material.Filled.MonitorHeart" Color="Color.Primary" />
+            <MudText Typo="Typo.subtitle1" Style="font-weight: 600;">Состояние</MudText>
+            <MudSpacer />
+            <MudButton OnClick="LoadAsync" Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh">
+                Обновить
+            </MudButton>
+        </div>
+
+        <div class="d-flex gap-2 flex-wrap mb-3">
+            <MudChip T="string" Size="Size.Small" Icon="@Icons.Material.Filled.Devices">@_paths.Platform</MudChip>
+            <MudChip T="string" Size="Size.Small" Icon="@Icons.Material.Filled.Tag">@_paths.AppVersion</MudChip>
+            <MudChip T="string" Size="Size.Small" Icon="@Icons.Material.Filled.Fingerprint">@DiagnosticsApi.SessionId</MudChip>
+            <MudChip T="string" Size="Size.Small"
+                     Color="@(_privacyMode == "strict" ? Color.Success : Color.Info)"
+                     Icon="@Icons.Material.Filled.Shield">
+                @(_privacyMode == "strict" ? "Строгий" : "Диагностический")
+            </MudChip>
+            <MudChip T="string" Size="Size.Small" Color="Color.Error" Icon="@Icons.Material.Filled.ErrorOutline">@_errors.Count ошибок</MudChip>
+            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Icon="@Icons.Material.Filled.Feedback">@_feedback.Count отзывов</MudChip>
+        </div>
+
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <MudSwitch @bind-Value="_enabled" Label="Собирать локальные логи" Color="Color.Primary" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="string" Label="Профиль приватности" @bind-Value="_privacyMode" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem Value="@("diagnostic")">Диагностический (суммы сохраняются)</MudSelectItem>
+                    <MudSelectItem Value="@("strict")">Строгий (без сумм и PII)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" sm="3">
+                <MudNumericField @bind-Value="_maxLogFiles" Label="Файлов логов" Min="1" Max="50" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="6" sm="3">
+                <MudNumericField @bind-Value="_retentionDays" Label="Дней хранения" Min="1" Max="365" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="6" Class="d-flex align-center">
+                <MudButton OnClick="SaveSettings" Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small" StartIcon="@Icons.Material.Filled.Save">
+                    Сохранить настройки
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+
+        <MudText Typo="Typo.caption" Class="mt-2">
+            Данные хранятся только на устройстве: @_paths.AppDataDirectory\diagnostics
+        </MudText>
+    </div>
+
+    @if (_loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+    }
+    else
+    {
+        <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-2" Class="mt-2">
+            <MudTabPanel Text="Ошибки" Icon="@Icons.Material.Filled.BugReport">
+                @if (!ErrorGroups.Any())
+                {
+                    <MudAlert Severity="Severity.Success" Dense="true" Class="mt-2">Ошибок не найдено.</MudAlert>
+                }
+                else
+                {
+                    @foreach (var group in ErrorGroups)
+                    {
+                        <MudExpansionPanels Class="mt-2">
+                            <MudExpansionPanel Text="@GroupTitleWithCount(group)">
+                                @foreach (var record in group.OrderByDescending(item => item.Ts).Take(5))
+                                {
+                                    <div class="mb-3">
+                                        <MudText Typo="Typo.body2" Style="font-weight: 600;">@record.Event</MudText>
+                                        <MudText Typo="Typo.caption">
+                                            @record.Ts.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss") • @record.Screen
+                                        </MudText>
+                                        <MudText Typo="Typo.body2" Class="mt-1">@record.Message</MudText>
+
+                                        @if (record.Exception?.Stack is { Count: > 0 })
+                                        {
+                                            <pre class="diagnostics-pre">@string.Join("\n", record.Exception.Stack.Take(8))</pre>
+                                        }
+
+                                        @if (record.Breadcrumbs is { Count: > 0 })
+                                        {
+                                            <MudText Typo="Typo.caption" Class="mt-1">
+                                                Действия: @string.Join(" → ", record.Breadcrumbs.TakeLast(5).Select(item => item.Action))
+                                            </MudText>
+                                        }
+                                    </div>
+                                }
+                            </MudExpansionPanel>
+                        </MudExpansionPanels>
+                    }
+                }
+            </MudTabPanel>
+
+            <MudTabPanel Text="Отзывы" Icon="@Icons.Material.Filled.Feedback">
+                @if (_feedback.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-2">Отзывов пока нет.</MudAlert>
+                }
+                else
+                {
+                    @foreach (var item in _feedback)
+                    {
+                        <MudPaper Elevation="0" Class="pa-3 mb-2 mt-2" Style="background: var(--mud-palette-background-grey);">
+                            <div class="d-flex align-center gap-2 flex-wrap">
+                                <MudChip T="string" Size="Size.Small" Color="@TypeColor(item.Type)">@TypeLabel(item.Type)</MudChip>
+                                @if (item.Rating.HasValue)
+                                {
+                                    <MudRating SelectedValue="@item.Rating.Value" ReadOnly="true" Size="Size.Small" />
+                                }
+                                <MudSpacer />
+                                <MudText Typo="Typo.caption">@item.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudText>
+                            </div>
+
+                            <MudText Typo="Typo.body2" Class="mt-2">@item.Message</MudText>
+
+                            @if (!string.IsNullOrWhiteSpace(item.Expected))
+                            {
+                                <MudText Typo="Typo.caption" Class="mt-1">Ожидалось: @item.Expected</MudText>
+                            }
+
+                            <div class="d-flex align-center gap-2 mt-2 flex-wrap">
+                                <MudChip T="string" Size="Size.Small" Color="@(item.DiagnosticsAttached ? Color.Info : Color.Default)">
+                                    @(item.DiagnosticsAttached ? "с диагностикой" : "без диагностики")
+                                </MudChip>
+                                <MudChip T="string" Size="Size.Small">@item.Screen</MudChip>
+                                <MudChip T="string" Size="Size.Small">@item.PrivacyMode</MudChip>
+
+                                @if (item.DiagnosticsAttached)
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => ToggleAttachmentAsync(item))">
+                                        @(_openAttachmentId == item.Id ? "Скрыть снимок" : "Показать снимок")
+                                    </MudButton>
+                                }
+                            </div>
+
+                            @if (_openAttachmentId == item.Id)
+                            {
+                                @if (_attachmentLoading)
+                                {
+                                    <MudProgressLinear Indeterminate="true" Class="mt-2" />
+                                }
+                                else if (!string.IsNullOrEmpty(_attachmentText))
+                                {
+                                    <pre class="diagnostics-pre">@_attachmentText</pre>
+                                }
+                                else
+                                {
+                                    <MudText Typo="Typo.caption" Class="mt-2">Снимок недоступен.</MudText>
+                                }
+                            }
+                        </MudPaper>
+                    }
+                }
+            </MudTabPanel>
+
+            <MudTabPanel Text="Экспорт" Icon="@Icons.Material.Filled.IosShare">
+                <MudText Typo="Typo.body2" Class="mt-2 mb-3">
+                    Экспорт объединяет логи, crash-файлы и отзывы в один ZIP. Его можно передать в чат с ИИ
+                    или собрать дайджест кнопкой ниже.
+                </MudText>
+
+                <div class="d-flex gap-2 flex-wrap">
+                    <MudButton OnClick="ExportAsync" Variant="Variant.Filled" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Download" Disabled="_busy">
+                        Экспортировать ZIP
+                    </MudButton>
+                    <MudButton OnClick="CopyDigestAsync" Variant="Variant.Outlined" Color="Color.Secondary"
+                               StartIcon="@Icons.Material.Filled.ContentCopy" Disabled="_busy">
+                        Скопировать дайджест для ИИ
+                    </MudButton>
+                    <MudButton OnClick="OpenFeedbackAsync" Variant="Variant.Outlined" Color="Color.Info"
+                               StartIcon="@Icons.Material.Filled.Feedback">
+                        Оставить отзыв
+                    </MudButton>
+                    <MudButton OnClick="ClearAsync" Variant="Variant.Text" Color="Color.Error"
+                               StartIcon="@Icons.Material.Filled.DeleteSweep" Disabled="_busy">
+                        Очистить
+                    </MudButton>
+                </div>
+
+                @if (_busy)
+                {
+                    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-3" />
+                }
+
+                @if (!string.IsNullOrEmpty(_lastExportPath))
+                {
+                    <MudAlert Severity="Severity.Success" Dense="true" Class="mt-3">
+                        Архив: @_lastExportPath
+                    </MudAlert>
+                }
+            </MudTabPanel>
+        </MudTabs>
+    }
+</div>
+
+@code {
+    [Inject] private DiagnosticsService DiagnosticsApi { get; set; } = default!;
+    [Inject] private IAppStoragePaths Paths { get; set; } = default!;
+    [Inject] private IDiagnosticsFileSharer FileSharer { get; set; } = default!;
+    [Inject] private IDialogService DialogService { get; set; } = default!;
+    [Inject] private ISnackbar Snackbar { get; set; } = default!;
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+    [Inject] private NavigationManager Navigation { get; set; } = default!;
+
+    private IAppStoragePaths _paths => Paths;
+    private bool _loading = true;
+    private bool _busy;
+    private bool _enabled = true;
+    private string _privacyMode = "diagnostic";
+    private int _maxLogFiles = 7;
+    private int _retentionDays = 14;
+    private IReadOnlyList<LogRecord> _errors = Array.Empty<LogRecord>();
+    private IReadOnlyList<FeedbackRecord> _feedback = Array.Empty<FeedbackRecord>();
+    private string? _openAttachmentId;
+    private bool _attachmentLoading;
+    private string? _attachmentText;
+    private string? _lastExportPath;
+
+    private IEnumerable<IGrouping<string, LogRecord>> ErrorGroups =>
+        _errors
+            .GroupBy(record => record.Fingerprint ?? record.Event ?? "unknown")
+            .OrderByDescending(group => group.Count())
+            .ThenByDescending(group => group.Max(record => record.Ts));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _enabled = DiagnosticsApi.Options.Enabled;
+        _privacyMode = DiagnosticsApi.Options.PrivacyMode == PrivacyMode.Strict ? "strict" : "diagnostic";
+        _maxLogFiles = DiagnosticsApi.Options.MaxLogFiles;
+        _retentionDays = DiagnosticsApi.Options.RetentionDays;
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _errors = await DiagnosticsApi.GetRecentErrorsAsync(100);
+            _feedback = await DiagnosticsApi.GetFeedbackAsync(200);
+        }
+        catch (Exception exception)
+        {
+            DiagnosticsApi.LogError("DiagnosticsPage.LoadFailed", exception);
+            Snackbar.Add("Не удалось загрузить диагностику", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void SaveSettings()
+    {
+        var config = ConfigurationManager.ConfigManager.BankConfigurationFromJson;
+        config.Diagnostics ??= new DiagnosticsSettings();
+        config.Diagnostics.Enabled = _enabled;
+        config.Diagnostics.PrivacyMode = _privacyMode;
+        config.Diagnostics.MaxLogFiles = Math.Max(1, _maxLogFiles);
+        config.Diagnostics.RetentionDays = Math.Max(1, _retentionDays);
+
+        DiagnosticsApi.UpdateSettings(config.Diagnostics);
+        ConfigurationManager.ConfigManager.Save();
+
+        Snackbar.Add("Настройки диагностики сохранены", Severity.Success);
+    }
+
+    private async Task ExportAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var path = await DiagnosticsApi.ExportZipAsync();
+            _lastExportPath = path;
+
+            if (string.Equals(Paths.Platform, "web", StringComparison.OrdinalIgnoreCase))
+            {
+                Navigation.NavigateTo("/api/diagnostics/export", forceLoad: true);
+            }
+            else
+            {
+                await FileSharer.ShareAsync(path, "FinApp diagnostics");
+                Snackbar.Add($"Архив готов: {Path.GetFileName(path)}", Severity.Success);
+            }
+        }
+        catch (Exception exception)
+        {
+            DiagnosticsApi.LogError("DiagnosticsApi.ExportFailed", exception);
+            Snackbar.Add($"Не удалось экспортировать: {exception.Message}", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CopyDigestAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var digest = await DiagnosticsApi.BuildDigestAsync();
+            await JS.InvokeVoidAsync("finAi.copyText", digest);
+            Snackbar.Add("Дайджест скопирован. Вставьте его в чат с ИИ.", Severity.Success);
+        }
+        catch (Exception exception)
+        {
+            DiagnosticsApi.LogError("DiagnosticsApi.DigestFailed", exception);
+            Snackbar.Add($"Не удалось собрать дайджест: {exception.Message}", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ClearAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBox(
+            "Очистить диагностику?",
+            "Будут удалены локальные логи, crash-файлы и отзывы. Действие нельзя отменить.",
+            yesText: "Очистить",
+            cancelText: "Отмена");
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await DiagnosticsApi.ClearAsync();
+            _lastExportPath = null;
+            _openAttachmentId = null;
+            _attachmentText = null;
+            await LoadAsync();
+            Snackbar.Add("Диагностика очищена", Severity.Success);
+        }
+        catch (Exception exception)
+        {
+            DiagnosticsApi.LogError("DiagnosticsApi.ClearFailed", exception);
+            Snackbar.Add($"Не удалось очистить: {exception.Message}", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task OpenFeedbackAsync()
+    {
+        var options = await ResponsiveDialogOptions.ForFormAsync(JS);
+        await DialogService.ShowAsync<FeedbackDialog>("Обратная связь", new DialogParameters(), options);
+    }
+
+    private async Task ToggleAttachmentAsync(FeedbackRecord record)
+    {
+        if (_openAttachmentId == record.Id)
+        {
+            _openAttachmentId = null;
+            _attachmentText = null;
+            return;
+        }
+
+        _openAttachmentId = record.Id;
+        _attachmentLoading = true;
+        _attachmentText = null;
+
+        try
+        {
+            _attachmentText = await DiagnosticsApi.GetFeedbackAttachmentAsync(record);
+        }
+        catch (Exception exception)
+        {
+            DiagnosticsApi.LogError("DiagnosticsApi.AttachmentFailed", exception);
+        }
+        finally
+        {
+            _attachmentLoading = false;
+        }
+    }
+
+    private static string GroupTitle(IGrouping<string, LogRecord> group)
+    {
+        var first = group.First();
+        return first.Exception?.Type ?? first.Event ?? "Ошибка";
+    }
+
+    private static string GroupTitleWithCount(IGrouping<string, LogRecord> group) =>
+        $"{GroupTitle(group)} × {group.Count()}";
+
+    private static string TypeLabel(string type) => type switch
+    {
+        "bug" => "Ошибка",
+        "idea" => "Идея",
+        "ux" => "Неудобно",
+        _ => "Другое"
+    };
+
+    private static Color TypeColor(string type) => type switch
+    {
+        "bug" => Color.Error,
+        "idea" => Color.Success,
+        "ux" => Color.Warning,
+        _ => Color.Default
+    };
+}

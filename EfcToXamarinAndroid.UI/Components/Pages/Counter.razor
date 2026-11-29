@@ -710,7 +710,7 @@
         {
             await _virtualize.RefreshDataAsync();
         }
-        
+
         // 🚀 Debounced пересчет статистики с задержкой 500ms
         await _statsDebouncer.DebounceAsync(async () =>
         {

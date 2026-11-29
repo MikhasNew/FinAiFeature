@@ -2,7 +2,14 @@
 
 <MudDialog>
     <TitleContent>
-        <MudText Typo="Typo.h6">@(_isEditing ? "Редактировать обязательство" : "Новое обязательство")</MudText>
+        <MudAppBar Dense="true" Elevation="0">
+            <MudIconButton Icon="@Icons.Material.Outlined.ArrowBack"
+                           Color="Color.Inherit" aria-label="Закрыть"
+                           OnClick="Cancel" />
+            <MudText Typo="Typo.subtitle1" Class="ml-2">
+                @(_isEditing ? "Редактировать обязательство" : "Новое обязательство")
+            </MudText>
+        </MudAppBar>
     </TitleContent>
     <DialogContent>
         <MudForm @ref="_form">

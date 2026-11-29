@@ -17,6 +17,7 @@ public interface IFilterService
     string? ActiveDescription { get; }
     string? ActiveMccDescription { get; }
     string? ActiveTag { get; }
+    string? ActiveGlobalSearch { get; }
     bool ActiveShowDuplicates { get; }
     bool IsAdvancedFilterActive { get; }
 
@@ -45,7 +46,8 @@ public interface IFilterService
         string? mccDescription,
         string? tag,
         string? mcc = null,
-        bool showDuplicates = false);
+        bool showDuplicates = false,
+        string? globalSearch = null);
 
     /// <summary>Сбрасывает все фильтры.</summary>
     void ClearAdvancedFilters(Action applyDefaultPeriodCallback);

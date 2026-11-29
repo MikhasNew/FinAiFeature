@@ -1,0 +1,80 @@
+@inherits ErrorBoundary
+@inject DiagnosticsService Diagnostics
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+@if (CurrentException is null)
+{
+    @ChildContent
+}
+else
+{
+    <MudPaper Class="pa-6 ma-4" Elevation="3">
+        <div class="d-flex align-center gap-3 mb-3">
+            <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Color="Color.Error" Size="Size.Large" />
+            <div>
+                <MudText Typo="Typo.h6">Что-то пошло не так</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">@CurrentException.GetType().Name</MudText>
+            </div>
+        </div>
+
+        <MudText Typo="Typo.body2" Class="mb-4">@CurrentException.Message</MudText>
+
+        <div class="d-flex gap-2 flex-wrap">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="HandleRecover">
+                Повторить
+            </MudButton>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Secondary"
+                       StartIcon="@Icons.Material.Filled.Feedback"
+                       OnClick="ReportAsync">
+                Сообщить о проблеме
+            </MudButton>
+            <MudButton Variant="Variant.Text"
+                       StartIcon="@Icons.Material.Filled.ContentCopy"
+                       OnClick="CopyDetailsAsync">
+                Скопировать детали
+            </MudButton>
+        </div>
+    </MudPaper>
+}
+
+@code {
+    protected override Task OnErrorAsync(Exception exception)
+    {
+        Diagnostics.LogFatal("Blazor.Unhandled", exception);
+        return Task.CompletedTask;
+    }
+
+    private void HandleRecover() => Recover();
+
+    private async Task ReportAsync()
+    {
+        var parameters = new DialogParameters
+        {
+            ["InitialType"] = "bug",
+            ["PrefilledMessage"] = CurrentException?.Message ?? string.Empty
+        };
+
+        var options = await ResponsiveDialogOptions.ForFormAsync(JS);
+        await DialogService.ShowAsync<FeedbackDialog>("Сообщить о проблеме", parameters, options);
+    }
+
+    private async Task CopyDetailsAsync()
+    {
+        var text = Diagnostics.BuildExceptionText(CurrentException);
+        try
+        {
+            await JS.InvokeVoidAsync("finAi.copyText", text);
+            Snackbar.Add("Детали скопированы в буфер обмена", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Не удалось скопировать детали", Severity.Warning);
+        }
+    }
+}

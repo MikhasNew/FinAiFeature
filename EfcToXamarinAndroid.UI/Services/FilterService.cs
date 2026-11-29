@@ -3,11 +3,12 @@ using EfcToXamarinAndroid.Core.Repository;
 using EfcToXamarinAndroid.Core.Services.Interfaces;
 using EfcToXamarinAndroid.UI.Components.Models;
 using MudBlazor;
+using System.Globalization;
 
 namespace EfcToXamarinAndroid.Core.Services;
 
 /// <summary>
-/// Реализация сервиса управления фильтрами транзакций.
+/// Управляет фильтрами транзакций и глобальным поисковым запросом.
 /// </summary>
 public class FilterService : IFilterService
 {
@@ -18,6 +19,7 @@ public class FilterService : IFilterService
     private string? _activeDescription;
     private string? _activeMccDescription;
     private string? _activeTag;
+    private string? _activeGlobalSearch;
     private bool _activeShowDuplicates;
 
     public bool IsAdvancedFilterActive { get; private set; }
@@ -30,6 +32,7 @@ public class FilterService : IFilterService
     public string? ActiveDescription => _activeDescription;
     public string? ActiveMccDescription => _activeMccDescription;
     public string? ActiveTag => _activeTag;
+    public string? ActiveGlobalSearch => _activeGlobalSearch;
     public bool ActiveShowDuplicates => _activeShowDuplicates;
 
     #endregion
@@ -64,7 +67,8 @@ public class FilterService : IFilterService
         string? mccDescription,
         string? tag,
         string? mcc = null,
-        bool showDuplicates = false)
+        bool showDuplicates = false,
+        string? globalSearch = null)
     {
         _activeDateRange = range;
         _activeMinAmount = minAmount;
@@ -73,8 +77,9 @@ public class FilterService : IFilterService
         _activeDescription = description;
         _activeMccDescription = mccDescription;
         _activeTag = tag;
+        _activeGlobalSearch = string.IsNullOrWhiteSpace(globalSearch) ? null : globalSearch.Trim();
         _activeShowDuplicates = showDuplicates;
-        IsAdvancedFilterActive = true;
+        UpdateIsAdvancedFilterActive();
 
         if (_activeShowDuplicates)
         {
@@ -93,8 +98,9 @@ public class FilterService : IFilterService
         _activeDescription = null;
         _activeMccDescription = null;
         _activeTag = null;
+        _activeGlobalSearch = null;
         _activeShowDuplicates = false;
-        IsAdvancedFilterActive = false;
+        UpdateIsAdvancedFilterActive();
 
         DatesRepositorio.ClearDuplicateFlags();
         applyDefaultPeriodCallback();
@@ -159,7 +165,24 @@ public class FilterService : IFilterService
                                      x.Title.Contains(_activeTag, StringComparison.OrdinalIgnoreCase));
         }
 
-        // 7. Фильтр дубликатов
+        // 7. Глобальный поиск по отображаемым полям операции
+        if (!string.IsNullOrWhiteSpace(_activeGlobalSearch))
+        {
+            var search = _activeGlobalSearch;
+            query = query.Where(x =>
+                ContainsText(x.Description, search) ||
+                ContainsText(x.MccDescription, search) ||
+                ContainsText(x.Title, search) ||
+                ContainsText(x.SmsAddress, search) ||
+                ContainsText(x.UnreachableText, search) ||
+                ContainsText(x.UnreachableOperationType, search) ||
+                x.MCC.ToString(CultureInfo.InvariantCulture).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                x.Sum.ToString(CultureInfo.CurrentCulture).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                x.Sum.ToString(CultureInfo.InvariantCulture).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                x.Date.ToString("d", CultureInfo.CurrentCulture).Contains(search, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // 8. Фильтр дубликатов
         if (_activeShowDuplicates)
         {
             query = query.Where(x => x.IsPotentialDuplicate);
@@ -175,6 +198,23 @@ public class FilterService : IFilterService
     }
 
     #endregion
+
+    private static bool ContainsText(string? value, string search) =>
+        value?.Contains(search, StringComparison.OrdinalIgnoreCase) == true;
+
+    private void UpdateIsAdvancedFilterActive()
+    {
+        IsAdvancedFilterActive =
+            (_activeDateRange?.Start.HasValue == true || _activeDateRange?.End.HasValue == true) ||
+            _activeMinAmount.HasValue ||
+            _activeMaxAmount.HasValue ||
+            !string.IsNullOrWhiteSpace(_activeMcc) ||
+            !string.IsNullOrWhiteSpace(_activeDescription) ||
+            !string.IsNullOrWhiteSpace(_activeMccDescription) ||
+            !string.IsNullOrWhiteSpace(_activeTag) ||
+            !string.IsNullOrWhiteSpace(_activeGlobalSearch) ||
+            _activeShowDuplicates;
+    }
 
     public event EventHandler? DataFiltred;
 }

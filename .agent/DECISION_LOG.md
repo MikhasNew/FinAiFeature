@@ -13,6 +13,20 @@ When you complete a task that involves a non-obvious fix, a change in architectu
 ## 🛠 Bug Fixes & Regressions
 *List of fixes for bugs that were difficult to diagnose or might recur.*
 
+### [2026-11-23] - Global Search in Filter Drawer
+- **Problem**: The filter drawer had free-text description search and incomplete guidance; the user wanted global search grouped with the other filters, not on the transaction list.
+- **Decision**: Keep global search in `FilterService` so both the virtualized list and recalculated statistics use the same filter pipeline, but edit/apply it in the filter drawer together with other filters. Search descriptions, categories, tags, senders, receipt/error text, MCC, amount, and date while preserving selected operation tabs and other active filters.
+- **Fix**: Add a global search field in the filter drawer, autocomplete suggestions for operation descriptions, bounded/sorted suggestions for categories and tags, and helper text for period and amount filters.
+- **Key gotcha**: When the drawer opens, populate its search field from `ActiveGlobalSearch`; applying or clearing the drawer updates that query along with other filters.
+- **Files**: `EfcToXamarinAndroid.UI/Services/FilterService.cs`, `EfcToXamarinAndroid.UI/Components/Pages/Counter.razor`, `EfcToXamarinAndroid.UI/Components/Pages/FilterDrawer.razor`, `FinAiFeature.Tests/FilterServiceTests.cs`
+
+### [2026-11-22] - Mobile Forms and Dialog Import
+- **Problem**: Long obligation, SMS-rule, receipt-rule, and QR-rule forms opened as constrained dialogs on phones. Receipt-rule import also passed parameters that did not match the dialog component, so its prompt and action label could be lost.
+- **Decision**: Centralize form dialog sizing in `ResponsiveDialogOptions`: use full-screen presentation at CSS viewport widths up to 600px and retain bounded dialogs on wider screens. Apply the same behavior to path/file pickers and make QR parameter rows wrap on narrow screens.
+- **Fix**: Add a dedicated multiline JSON import dialog with matching `Title`, `Message`, `Value`, and `ButtonText` parameters. Keep the existing path picker because it is also used by file services.
+- **Key gotcha**: Both MAUI and WebDebugger hosts already load `pullToRefresh.js`; keep viewport helpers there (rather than adding another script include) so both hosts use the same sizing decision.
+- **Files**: `EfcToXamarinAndroid.UI/Services/ResponsiveDialogOptions.cs`, `EfcToXamarinAndroid.UI/wwwroot/js/pullToRefresh.js`, `EfcToXamarinAndroid.UI/Components/Dialogs/JsonImportDialog.razor`, `EfcToXamarinAndroid.UI/Components/Pages/Obligations.razor`, `EfcToXamarinAndroid.UI/Components/Pages/SmsRules.razor`, `EfcToXamarinAndroid.UI/Components/Pages/ReceiptRules.razor`
+
 ### [2026-11-22] - Debt Obligations and Pull-to-Refresh
 - **Problem**: The transaction page used an unresolved `MudPullToRefresh` tag (`RZ10012`), so the gesture did not refresh transaction sources. Debt tracking also needed to keep personal debts, loans, and installment plans out of ordinary income/expense totals.
 - **Decision**: Store obligations, installment schedules, and payment allocations in separate EF tables. Keep currencies independent; estimate monthly interest as nominal annual rate divided by 12; allocate regular payments to interest before principal; and recast remaining installments after early principal payments without shortening the agreed term. Flexible personal debts do not receive an automatic schedule.

@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Logging;
 using MudBlazor.Services;
 using EfcToXamarinAndroid.Core.Services;
+using EfcToXamarinAndroid.Core.Diagnostics;
 using CommunityToolkit.Maui;
 using CommunityToolkit.Maui.Storage;
 using Microsoft.AspNetCore.Components.WebView.Maui;
@@ -36,6 +37,25 @@ namespace MauiAppWithMudBlazor
             builder.Services.AddSingleton<EfcToXamarinAndroid.Core.Parsers.ReceiptParser>(new EfcToXamarinAndroid.Core.Parsers.ReceiptParser(config.ReceiptConfigurations));
             builder.Services.AddSingleton<IQrCodeService, QrCodeService>();
             builder.Services.AddSingleton<EfcToXamarinAndroid.UI.Services.ObligationService>();
+
+            // Local-only structured diagnostics: logs, crash files, feedback and exports.
+            var diagnosticsPaths = new MauiAppStoragePaths();
+            var diagnosticsSettings = config.Diagnostics ?? new DiagnosticsSettings();
+            var diagnosticsOptions = new DiagnosticsOptions
+            {
+                RootDirectory = Path.Combine(diagnosticsPaths.AppDataDirectory, "diagnostics"),
+                Enabled = diagnosticsSettings.Enabled,
+                PrivacyMode = diagnosticsSettings.ToPrivacyMode(),
+                MaxLogFiles = Math.Max(1, diagnosticsSettings.MaxLogFiles),
+                RetentionDays = Math.Max(1, diagnosticsSettings.RetentionDays)
+            };
+            var diagnostics = new DiagnosticsService(diagnosticsOptions, diagnosticsPaths);
+            builder.Services.AddSingleton<IAppStoragePaths>(diagnosticsPaths);
+            builder.Services.AddSingleton(diagnosticsOptions);
+            builder.Services.AddSingleton(diagnostics);
+            builder.Services.AddSingleton<IAppLogger>(diagnostics);
+            builder.Services.AddSingleton<IDiagnosticsFileSharer, MauiDiagnosticsFileSharer>();
+            builder.Logging.AddProvider(new DiagnosticsLoggerProvider(diagnostics, diagnosticsOptions));
 #if ANDROID
             builder.Services.AddSingleton<EfcToXamarinAndroid.UI.Services.IObligationReminderService,
                 MauiAppWithMudBlazor.Platforms.Android.Services.AndroidObligationReminderService>();
@@ -106,7 +126,22 @@ namespace MauiAppWithMudBlazor
 
             SQLitePCL.Batteries_V2.Init();
 
-            return builder.Build();
+            var app = builder.Build();
+
+            DiagnosticsRuntime.Initialize(diagnostics);
+
+            AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+                diagnostics.LogFatal(
+                    "AppDomain.UnhandledException",
+                    args.ExceptionObject as Exception);
+
+            TaskScheduler.UnobservedTaskException += (_, args) =>
+            {
+                diagnostics.LogFatal("TaskScheduler.UnobservedTaskException", args.Exception);
+                args.SetObserved();
+            };
+
+            return app;
         }
     }
 }

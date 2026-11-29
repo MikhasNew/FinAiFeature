@@ -2,6 +2,7 @@
 @using EfcToXamarinAndroid.Core.Configs.ManagerCore
 @using EfcToXamarinAndroid.Core
 @using EfcToXamarinAndroid.UI.Components.Dialogs
+@using EfcToXamarinAndroid.UI.Services
 @using Newtonsoft.Json
 @using Microsoft.JSInterop
 @inject IDialogService DialogService
@@ -137,7 +138,7 @@
         };
 
         var parameters = new DialogParameters { ["Model"] = newRule, ["Title"] = "Добавить правило парсинга" };
-        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true };
+        var options = await ResponsiveDialogOptions.ForFormAsync(JS);
         var dialog = await DialogService.ShowAsync<ReceiptRuleDialog>("Настройка правила", parameters, options);
         var result = await dialog.Result;
 
@@ -158,7 +159,7 @@
         };
 
         var parameters = new DialogParameters { ["Model"] = newRule, ["Title"] = "Добавить QR правило" };
-        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true };
+        var options = await ResponsiveDialogOptions.ForFormAsync(JS);
         var dialog = await DialogService.ShowAsync<QrRuleDialog>("Настройка QR правила", parameters, options);
         var result = await dialog.Result;
 
@@ -183,7 +184,7 @@
         bool isQrRule = rule.ApiConfig != null || !string.IsNullOrEmpty(rule.QrCodePattern);
         
         IDialogReference dialog;
-        DialogOptions options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true };
+        DialogOptions options = await ResponsiveDialogOptions.ForFormAsync(JS);
         
         if (isQrRule)
         {
@@ -268,14 +269,15 @@
 
     private async Task ImportRules()
     {
-        var parameters = new DialogParameters 
-        { 
-            ["ContentText"] = "Вставьте содержимое JSON-файла с правилами:",
-            ["ButtonText"] = "Импортировать",
-            ["Color"] = Color.Primary
+        var parameters = new DialogParameters<JsonImportDialog>
+        {
+            { dialog => dialog.Title, "Импорт правил" },
+            { dialog => dialog.Message, "Вставьте содержимое JSON-файла с правилами:" },
+            { dialog => dialog.Value, string.Empty },
+            { dialog => dialog.ButtonText, "Импортировать" }
         };
-        
-        var dialog = await DialogService.ShowAsync<PathInputDialog>("Импорт правил", parameters);
+        var options = await ResponsiveDialogOptions.ForFormAsync(JS, MaxWidth.Medium);
+        var dialog = await DialogService.ShowAsync<JsonImportDialog>("Импорт правил", parameters, options);
         var result = await dialog.Result;
         
         if (!result.Canceled && result.Data is string jsonContent && !string.IsNullOrWhiteSpace(jsonContent))

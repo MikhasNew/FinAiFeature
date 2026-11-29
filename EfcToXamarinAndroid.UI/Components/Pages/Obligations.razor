@@ -6,6 +6,7 @@
 @inject IObligationReminderService ReminderService
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
+@inject IJSRuntime JS
 
 <MudContainer MaxWidth="MaxWidth.Large" Class="py-4 obligations-page">
     <div class="d-flex justify-space-between align-center mb-3">
@@ -290,13 +291,7 @@
         {
             { dialog => dialog.Obligation, obligation }
         };
-        var options = new DialogOptions
-        {
-            CloseOnEscapeKey = true,
-            FullWidth = true,
-            MaxWidth = MaxWidth.Small,
-            CloseButton = true
-        };
+        var options = await ResponsiveDialogOptions.ForFormAsync(JS, MaxWidth.Small);
         var dialog = await DialogService.ShowAsync<ObligationEditDialog>(
             obligation == null ? "Новое обязательство" : "Редактирование",
             parameters,

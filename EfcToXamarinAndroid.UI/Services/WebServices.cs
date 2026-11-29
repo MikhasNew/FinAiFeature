@@ -44,7 +44,8 @@ namespace EfcToXamarinAndroid.UI.Services
                     { x => x.Value, defaultPath }
                 };
 
-                var dialog = await _dialogService.ShowAsync<EfcToXamarinAndroid.UI.Components.Dialogs.PathInputDialog>("Выбор пути", parameters);
+                var options = await ResponsiveDialogOptions.ForFormAsync(_js, MudBlazor.MaxWidth.Small);
+                var dialog = await _dialogService.ShowAsync<EfcToXamarinAndroid.UI.Components.Dialogs.PathInputDialog>("Выбор пути", parameters, options);
                 var result = await dialog.Result;
 
                 if (result != null && !result.Canceled)
@@ -82,7 +83,8 @@ namespace EfcToXamarinAndroid.UI.Services
                     { x => x.Files, files }
                 };
 
-                var dialog = await _dialogService.ShowAsync<EfcToXamarinAndroid.UI.Components.Dialogs.PathInputDialog>("Выбор файла", parameters);
+                var options = await ResponsiveDialogOptions.ForFormAsync(_js, MudBlazor.MaxWidth.Medium);
+                var dialog = await _dialogService.ShowAsync<EfcToXamarinAndroid.UI.Components.Dialogs.PathInputDialog>("Выбор файла", parameters, options);
                 var result = await dialog.Result;
 
                 if (result != null && !result.Canceled)

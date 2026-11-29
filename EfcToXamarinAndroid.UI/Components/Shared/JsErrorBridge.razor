@@ -1,0 +1,55 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject DiagnosticsService Diagnostics
+
+@code {
+    private DotNetObjectReference<JsErrorBridge>? _reference;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            _reference = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("finAi.registerDiagnosticsBridge", _reference);
+        }
+        catch
+        {
+            // The bridge is optional; the app keeps working without it.
+        }
+    }
+
+    [JSInvokable]
+    public void ReportJsError(string message, string source, int line, int column, string stack)
+    {
+        Diagnostics.LogError(
+            "WebView.JsError",
+            string.IsNullOrWhiteSpace(message) ? "JavaScript error" : message,
+            null,
+            new Dictionary<string, object?>
+            {
+                ["source"] = source,
+                ["line"] = line,
+                ["column"] = column,
+                ["stack"] = stack
+            });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("finAi.unregisterDiagnosticsBridge");
+        }
+        catch
+        {
+            // Ignore shutdown races.
+        }
+
+        _reference?.Dispose();
+    }
+}

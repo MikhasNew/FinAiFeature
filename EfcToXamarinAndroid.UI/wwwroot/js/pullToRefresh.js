@@ -1,6 +1,9 @@
 (() => {
     let detachListeners;
 
+    window.finAi = window.finAi || {};
+    window.finAi.isCompactViewport = () => window.matchMedia("(max-width: 600px)").matches;
+
     window.initTransactionPullToRefresh = (dotNetReference) => {
         detachListeners?.();
 

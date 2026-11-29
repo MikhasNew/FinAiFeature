@@ -98,7 +98,7 @@
                     Вставьте текст чека или загрузите PDF-файл для проверки regex-паттернов
                 </MudAlert>
                 
-                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4" Style="flex-wrap: wrap;">
                     <MudFileUpload T="IBrowserFile" 
                                    Accept=".pdf" 
                                    FilesChanged="OnPdfFileSelected"
@@ -205,7 +205,7 @@
                             </ol>
                         </MudAlert>
                         
-                        <MudStack Row="true" Spacing="2" Class="mb-2">
+                        <MudStack Row="true" Spacing="2" Class="mb-2" Style="flex-wrap: wrap;">
                             <MudButton Variant="Variant.Outlined" 
                                        StartIcon="@Icons.Material.Filled.ContentCopy" 
                                        OnClick="CopyTextCleanup"

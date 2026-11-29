@@ -135,6 +135,45 @@
             </MudItem>
         </MudGrid>
     </div>
+
+    @* Diagnostics & Feedback Section *@
+    <div class="settings-section">
+        <div class="settings-section-title">
+            <MudIcon Icon="@Icons.Material.Filled.MonitorHeart" Color="Color.Warning" />
+            <MudText Typo="Typo.subtitle1" Style="font-weight: 600;">Диагностика и обратная связь</MudText>
+            <MudSpacer />
+            <MudButton OnClick="SaveDiagnostics" Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small">Сохранить</MudButton>
+        </div>
+
+        <MudSwitch @bind-Value="Config.Diagnostics.Enabled" Label="Собирать локальные логи" Color="Color.Primary" Class="mb-2" />
+
+        <MudSelect T="string" Label="Профиль приватности" @bind-Value="Config.Diagnostics.PrivacyMode" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3">
+            <MudSelectItem Value="@("diagnostic")">Диагностический (суммы сохраняются)</MudSelectItem>
+            <MudSelectItem Value="@("strict")">Строгий (без сумм и PII)</MudSelectItem>
+        </MudSelect>
+
+        <MudGrid Spacing="2" Class="mb-2">
+            <MudItem xs="6">
+                <MudNumericField @bind-Value="Config.Diagnostics.MaxLogFiles" Label="Файлов логов" Min="1" Max="50" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField @bind-Value="Config.Diagnostics.RetentionDays" Label="Дней хранения" Min="1" Max="365" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+        </MudGrid>
+
+        <MudText Typo="Typo.caption" Class="mb-3">
+            Логи, crash-файлы и отзывы хранятся только на устройстве. Пароли, токены и email удаляются всегда.
+        </MudText>
+
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <MudButton Href="diagnostics" Variant="Variant.Outlined" Color="Color.Secondary" Size="Size.Small" FullWidth="true" StartIcon="@Icons.Material.Filled.MonitorHeart">Открыть диагностику</MudButton>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudButton OnClick="OpenFeedbackAsync" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" FullWidth="true" StartIcon="@Icons.Material.Filled.Feedback">Оставить отзыв</MudButton>
+            </MudItem>
+        </MudGrid>
+    </div>
 </div>
 
 @code {
@@ -143,12 +182,34 @@
     [Inject] private NavigationManager Navigation { get; set; }
     [Inject] private ISnackbar Snackbar { get; set; }
     [Inject] private IServiceProvider Services { get; set; }
+    [Inject] private EfcToXamarinAndroid.Core.Diagnostics.DiagnosticsService Diagnostics { get; set; }
+    [Inject] private IDialogService DialogService { get; set; }
+    [Inject] private IJSRuntime JS { get; set; }
     
     private AppConfiguration Config => ConfigurationManager.ConfigManager.BankConfigurationFromJson;
     private bool _isSyncing = false;
     private string _syncStatus = "Подключение к серверу...";
 
+    protected override void OnInitialized()
+    {
+        Config.Diagnostics ??= new EfcToXamarinAndroid.Core.Diagnostics.DiagnosticsSettings();
+    }
+
     private void Save() => ConfigurationManager.ConfigManager.Save();
+
+    private void SaveDiagnostics()
+    {
+        Config.Diagnostics ??= new EfcToXamarinAndroid.Core.Diagnostics.DiagnosticsSettings();
+        Diagnostics.UpdateSettings(Config.Diagnostics);
+        ConfigurationManager.ConfigManager.Save();
+        Snackbar.Add("Настройки диагностики сохранены", Severity.Success);
+    }
+
+    private async Task OpenFeedbackAsync()
+    {
+        var options = await ResponsiveDialogOptions.ForFormAsync(JS);
+        await DialogService.ShowAsync<FeedbackDialog>("Обратная связь", new DialogParameters(), options);
+    }
 
     private void OnOAuthChanged(bool useOAuth)
     {

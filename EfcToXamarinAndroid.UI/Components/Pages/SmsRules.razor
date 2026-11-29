@@ -2,9 +2,11 @@
 @using EfcToXamarinAndroid.Core.Configs.ManagerCore
 @using EfcToXamarinAndroid.Core
 @using EfcToXamarinAndroid.UI.Components.Dialogs
+@using EfcToXamarinAndroid.UI.Services
 @using Newtonsoft.Json
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
+@inject IJSRuntime JS
 
 @* Gradient Header *@
 <div class="rules-page-header">
@@ -108,7 +110,7 @@
         };
 
         var parameters = new DialogParameters { ["Model"] = newBank, ["Title"] = "Добавить новый банк" };
-        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true };
+        var options = await ResponsiveDialogOptions.ForFormAsync(JS);
         var dialog = await DialogService.ShowAsync<BankRuleDialog>("Настройка банка", parameters, options);
         var result = await dialog.Result;
 
@@ -127,7 +129,7 @@
         var clone = JsonConvert.DeserializeObject<BankConfiguration>(JsonConvert.SerializeObject(bank));
         
         var parameters = new DialogParameters { ["Model"] = clone, ["Title"] = $"Редактирование {bank.Name}" };
-        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true };
+        var options = await ResponsiveDialogOptions.ForFormAsync(JS);
         var dialog = await DialogService.ShowAsync<BankRuleDialog>("Настройка банка", parameters, options);
         var result = await dialog.Result;
 

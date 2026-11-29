@@ -1,0 +1,217 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace EfcToXamarinAndroid.Core.Diagnostics
+{
+    /// <summary>
+    /// Append-only storage for user feedback. Lives outside the finance database so
+    /// that a database hard reset never destroys reports.
+    /// </summary>
+    public sealed class FeedbackStore
+    {
+        private readonly DiagnosticsOptions _options;
+        private readonly SemaphoreSlim _lock = new(1, 1);
+
+        public FeedbackStore(DiagnosticsOptions options)
+        {
+            _options = options ?? throw new ArgumentNullException(nameof(options));
+        }
+
+        public string FilePath => Path.Combine(_options.FeedbackDirectory, "feedback.jsonl");
+
+        public async Task AppendAsync(FeedbackRecord record, CancellationToken cancellationToken = default)
+        {
+            if (record == null)
+            {
+                throw new ArgumentNullException(nameof(record));
+            }
+
+            await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                Directory.CreateDirectory(_options.FeedbackDirectory);
+                var json = JsonSerializer.Serialize(record, DiagnosticsJson.Compact);
+                await File.AppendAllTextAsync(FilePath, json + "\n", Encoding.UTF8, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<IReadOnlyList<FeedbackRecord>> ReadAllAsync(
+            CancellationToken cancellationToken = default)
+        {
+            var result = new List<FeedbackRecord>();
+            if (!File.Exists(FilePath))
+            {
+                return result;
+            }
+
+            await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await using var stream = new FileStream(
+                    FilePath,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete);
+
+                using var reader = new StreamReader(stream, Encoding.UTF8);
+                while (!reader.EndOfStream && !cancellationToken.IsCancellationRequested)
+                {
+                    var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(line))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        var record = JsonSerializer.Deserialize<FeedbackRecord>(line, DiagnosticsJson.Compact);
+                        if (record != null)
+                        {
+                            result.Add(record);
+                        }
+                    }
+                    catch
+                    {
+                        // Skip malformed lines, keep the rest.
+                    }
+                }
+            }
+            catch
+            {
+                // Return whatever was read.
+            }
+            finally
+            {
+                _lock.Release();
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Persists the diagnostics snapshot attached to a feedback record and returns
+        /// the path relative to the feedback folder.
+        /// </summary>
+        public async Task<string> SaveAttachmentAsync(
+            FeedbackRecord record,
+            string contextJson,
+            string? logSnapshot,
+            CancellationToken cancellationToken = default)
+        {
+            var directory = Path.Combine(_options.FeedbackDirectory, "attachments", record.Id);
+            Directory.CreateDirectory(directory);
+
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "context.json"),
+                contextJson,
+                Encoding.UTF8,
+                cancellationToken).ConfigureAwait(false);
+
+            if (!string.IsNullOrEmpty(logSnapshot))
+            {
+                await File.WriteAllTextAsync(
+                    Path.Combine(directory, "logs.jsonl"),
+                    logSnapshot,
+                    Encoding.UTF8,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            return $"attachments/{record.Id}";
+        }
+
+        public Task ClearAsync()
+        {
+            try
+            {
+                if (File.Exists(FilePath))
+                {
+                    File.Delete(FilePath);
+                }
+
+                var attachments = Path.Combine(_options.FeedbackDirectory, "attachments");
+                if (Directory.Exists(attachments))
+                {
+                    Directory.Delete(attachments, recursive: true);
+                }
+            }
+            catch
+            {
+                // Best effort.
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public string? GetAttachmentDirectory(FeedbackRecord record)
+        {
+            if (string.IsNullOrEmpty(record.AttachmentPath))
+            {
+                return null;
+            }
+
+            var normalized = record.AttachmentPath.Replace('/', Path.DirectorySeparatorChar);
+            var path = Path.Combine(_options.FeedbackDirectory, normalized);
+            return Directory.Exists(path) ? path : null;
+        }
+
+        public async Task<string?> ReadAttachmentAsync(
+            FeedbackRecord record,
+            string fileName,
+            CancellationToken cancellationToken = default)
+        {
+            var directory = GetAttachmentDirectory(record);
+            if (directory == null)
+            {
+                return null;
+            }
+
+            var path = Path.Combine(directory, fileName);
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            try
+            {
+                return await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public IEnumerable<string> ListAttachmentFiles(FeedbackRecord record)
+        {
+            var directory = GetAttachmentDirectory(record);
+            if (directory == null)
+            {
+                return Array.Empty<string>();
+            }
+
+            try
+            {
+                return Directory.GetFiles(directory)
+                    .Select(Path.GetFileName)
+                    .Where(name => name != null)
+                    .Select(name => name!)
+                    .ToList();
+            }
+            catch
+            {
+                return Array.Empty<string>();
+            }
+        }
+    }
+}

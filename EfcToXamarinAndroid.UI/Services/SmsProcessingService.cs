@@ -1,4 +1,5 @@
 using EfcToXamarinAndroid.Core.Configs.ManagerCore;
+using EfcToXamarinAndroid.Core.Diagnostics;
 using EfcToXamarinAndroid.Core.Repository;
 using EfcToXamarinAndroid.Core.Services;
 using EfcToXamarinAndroid.Core.Services.Interfaces;
@@ -16,6 +17,7 @@ public class SmsProcessingService : ISmsProcessingService
     private readonly IDataService _dataService;
     private readonly IUIService _uiService;
     private readonly AppConfiguration _appConfiguration;
+    private readonly IAppLogger? _logger;
     private Func<Task>? _refreshDataCallback;
 
     public SmsProcessingService(
@@ -23,13 +25,15 @@ public class SmsProcessingService : ISmsProcessingService
         IPermissionService permissionService,
         IDataService dataService,
         IUIService uiService,
-        AppConfiguration appConfiguration)
+        AppConfiguration appConfiguration,
+        IAppLogger? logger = null)
     {
         _smsReader = smsReader;
         _permissionService = permissionService;
         _dataService = dataService;
         _uiService = uiService;
         _appConfiguration = appConfiguration;
+        _logger = logger;
     }
 
     public async Task InitializeAsync(
@@ -41,6 +45,7 @@ public class SmsProcessingService : ISmsProcessingService
         _refreshDataCallback = refreshDataCallback;
         try
         {
+            _logger?.Breadcrumb("sms.init");
             onSmsReceivedSubscriber(_smsReader_SmsReceived);
 
             // Запрашиваем разрешения уровня платформы

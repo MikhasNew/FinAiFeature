@@ -1,0 +1,187 @@
+@inject DiagnosticsService Diagnostics
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.Feedback" Color="Color.Primary" />
+            <MudText Typo="Typo.h6">Обратная связь</MudText>
+        </div>
+    </TitleContent>
+
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            Расскажите, что пошло не так или что стоит улучшить. Отзыв сохраняется только на этом устройстве.
+        </MudText>
+
+        <MudChipSet T="string" SelectionMode="SelectionMode.SingleSelection" @bind-SelectedValue="_type" Class="mb-3">
+            <MudChip Value="@("bug")" Color="Color.Error" Icon="@Icons.Material.Filled.BugReport">Ошибка</MudChip>
+            <MudChip Value="@("idea")" Color="Color.Success" Icon="@Icons.Material.Filled.Lightbulb">Идея</MudChip>
+            <MudChip Value="@("ux")" Color="Color.Warning" Icon="@Icons.Material.Filled.TouchApp">Неудобно</MudChip>
+            <MudChip Value="@("other")" Color="Color.Default" Icon="@Icons.Material.Filled.MoreHoriz">Другое</MudChip>
+        </MudChipSet>
+
+        <MudTextField @bind-Value="_message"
+                      Label="Что произошло или что предложить"
+                      Placeholder="Опишите ситуацию: что вы делали, что ожидали и что получилось"
+                      Variant="Variant.Outlined"
+                      Lines="4"
+                      MaxLines="8"
+                      Counter="4000"
+                      MaxLength="4000"
+                      Class="mb-3" />
+
+        <MudTextField @bind-Value="_expected"
+                      Label="Ожидаемый результат (необязательно)"
+                      Variant="Variant.Outlined"
+                      Lines="2"
+                      MaxLines="4"
+                      MaxLength="2000"
+                      Class="mb-3" />
+
+        <MudGrid Spacing="2" Class="mb-3">
+            <MudItem xs="12" sm="6">
+                <MudText Typo="Typo.caption" Class="mb-1">Насколько удобно пользоваться?</MudText>
+                <MudRating @bind-SelectedValue="_rating" Color="Color.Primary" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_contact"
+                              Label="Контакт (необязательно)"
+                              Placeholder="Email или Telegram"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              MaxLength="200" />
+            </MudItem>
+        </MudGrid>
+
+        <MudDivider Class="my-3" />
+
+        <MudSwitch @bind-Value="_attachDiagnostics"
+                   Label="Приложить диагностику"
+                   Color="Color.Primary" />
+
+        @if (_preview is not null)
+        {
+            <MudExpansionPanels Class="mt-2">
+                <MudExpansionPanel Text="Что будет приложено">
+                    <MudText Typo="Typo.caption" Class="d-block">Экран: @_preview.Screen</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block">Платформа: @_preview.Platform, версия @_preview.AppVersion</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block">Профиль приватности: @_preview.PrivacyMode</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block">Логов: @_preview.RecentLogCount, ошибок: @_preview.RecentErrorCount, действий: @_preview.BreadcrumbCount</MudText>
+
+                    @if (_preview.Highlights.Count > 0)
+                    {
+                        <MudDivider Class="my-2" />
+                        <MudText Typo="Typo.caption" Class="d-block mb-1">Последние ошибки:</MudText>
+                        @foreach (var line in _preview.Highlights)
+                        {
+                            <MudText Typo="Typo.caption" Class="d-block">• @line</MudText>
+                        }
+                    }
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+
+            @if (_preview.PrivacyMode == "diagnostic")
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
+                    В диагностическом режиме к отзыву прикладываются суммы операций, MCC и банк.
+                    Пароли, токены и email всегда удаляются.
+                </MudAlert>
+            }
+        }
+
+        <MudCheckBox @bind-Value="_consent"
+                     Label="Согласен сохранить отзыв и выбранную диагностику на устройстве"
+                     Color="Color.Primary"
+                     Class="mt-3" />
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="Cancel" Disabled="_submitting">Отмена</MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Send"
+                   OnClick="SubmitAsync"
+                   Disabled="_submitting">
+            @(_submitting ? "Сохраняем..." : "Сохранить отзыв")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public string? InitialType { get; set; }
+    [Parameter] public string? PrefilledMessage { get; set; }
+    [Parameter] public string? PrefilledExpected { get; set; }
+
+    private string _type = "bug";
+    private string _message = string.Empty;
+    private string _expected = string.Empty;
+    private string _contact = string.Empty;
+    private int _rating;
+    private bool _attachDiagnostics = true;
+    private bool _consent;
+    private bool _submitting;
+    private FeedbackAttachmentPreview? _preview;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _type = string.IsNullOrWhiteSpace(InitialType) ? "bug" : InitialType!;
+        _message = PrefilledMessage ?? string.Empty;
+        _expected = PrefilledExpected ?? string.Empty;
+
+        try
+        {
+            _preview = await Diagnostics.BuildAttachmentPreviewAsync();
+        }
+        catch
+        {
+            // The preview is helpful but not required.
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task SubmitAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_message))
+        {
+            Snackbar.Add("Опишите, что произошло или что стоит улучшить", Severity.Warning);
+            return;
+        }
+
+        if (!_consent)
+        {
+            Snackbar.Add("Подтвердите согласие на локальное сохранение отзыва", Severity.Warning);
+            return;
+        }
+
+        _submitting = true;
+        try
+        {
+            var record = await Diagnostics.SubmitFeedbackAsync(new FeedbackDraft
+            {
+                Type = _type,
+                Rating = _rating > 0 ? _rating : null,
+                Message = _message,
+                Expected = _expected,
+                Contact = _contact,
+                AttachDiagnostics = _attachDiagnostics,
+                Consent = true
+            });
+
+            Snackbar.Add($"Спасибо! Отзыв сохранён (№{record.Id.Substring(0, 8)}).", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(record));
+        }
+        catch (Exception exception)
+        {
+            Diagnostics.LogError("Feedback.SubmitFailed", exception);
+            Snackbar.Add($"Не удалось сохранить отзыв: {exception.Message}", Severity.Error);
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+}
