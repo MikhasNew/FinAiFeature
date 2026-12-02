@@ -1,4 +1,5 @@
 using EfcToXamarinAndroid.Core.Configs.ManagerCore;
+using EfcToXamarinAndroid.Core.Diagnostics;
 using EfcToXamarinAndroid.Core.Repository;
 using EfcToXamarinAndroid.Core.Services;
 using EfcToXamarinAndroid.Core.Services.Interfaces;
@@ -17,17 +18,24 @@ public class ImportExportService : IImportExportService
     private readonly IDataService _dataService;
     private readonly IUIService _uiService;
     private readonly AppConfiguration _appConfiguration;
+    private readonly IAppLogger? _logger;
 
-    public ImportExportService(IFileService fileService, IDataService dataService, IUIService uiService, AppConfiguration appConfiguration)
+    public ImportExportService(IFileService fileService, IDataService dataService, IUIService uiService, AppConfiguration appConfiguration, IAppLogger? logger = null)
     {
         _fileService = fileService;
         _dataService = dataService;
         _uiService = uiService;
         _appConfiguration = appConfiguration;
+        _logger = logger;
     }
 
     public async Task ProcessPdfFileAsync(string filePath, Func<Task> refreshDataCallback)
     {
+        _logger?.Breadcrumb("import.pdf", new Dictionary<string, object?>
+        {
+            ["fileName"] = System.IO.Path.GetFileName(filePath)
+        });
+
         try
         {
             var configManager = ConfigurationManager.ConfigManager;
@@ -37,16 +45,23 @@ public class ImportExportService : IImportExportService
             await DatesRepositorio.AddDatas(dataItems);
             await refreshDataCallback();
 
+            _logger?.LogInfo("Import.PdfCompleted", "PDF import completed",
+                new Dictionary<string, object?> { ["items"] = dataItems.Count });
+
             await _uiService.ShowToastAsync($"Файл обработан. Найдено транзакций: {dataItems.Count}.");
         }
         catch (Exception ex)
         {
+            _logger?.LogError("Import.PdfFailed", ex, "PDF import failed",
+                new Dictionary<string, object?> { ["fileName"] = System.IO.Path.GetFileName(filePath) });
             await _uiService.ShowToastAsync("Произошла ошибка при обработке файла.");
         }
     }
 
     public async Task ExportDataAsync()
     {
+        _logger?.Breadcrumb("export.xml");
+
         try
         {
             var downloadsPath = await _fileService.PickFolderAsync();
@@ -63,21 +78,27 @@ public class ImportExportService : IImportExportService
 
             if (success)
             {
+                _logger?.LogInfo("Export.Completed", "Data exported to XML",
+                    new Dictionary<string, object?> { ["fileName"] = fileName });
                 await _uiService.ShowToastAsync($"Данные экспортированы в {fileName}");
             }
             else
             {
+                _logger?.LogWarning("Export.Failed", "Data export returned failure");
                 await _uiService.ShowToastAsync("Ошибка экспорта данных.");
             }
         }
         catch (Exception ex)
         {
+            _logger?.LogError("Export.Crashed", ex, "Data export failed");
             await _uiService.ShowToastAsync("Ошибка экспорта данных.");
         }
     }
 
     public async Task ImportDataAsync(Func<Task> refreshDataCallback, Func<int, int, string> formatMessageCallback)
     {
+        _logger?.Breadcrumb("import.xml");
+
         try
         {
             var filePath = await _fileService.PickFileAsync("Выберите файл для импорта", [".xml"]);
@@ -90,10 +111,13 @@ public class ImportExportService : IImportExportService
                     if (success)
                     {
                         await refreshDataCallback();
+                        _logger?.LogInfo("Import.XmlCompleted", "XML import completed",
+                            new Dictionary<string, object?> { ["items"] = dataItems.Count });
                         await _uiService.ShowToastAsync(formatMessageCallback(dataItems.Count, dataItems.Count));
                     }
                     else
                     {
+                        _logger?.LogWarning("Import.XmlSaveFailed", "XML import could not be saved");
                         await _uiService.ShowToastAsync("Ошибка: Не удалось сохранить данные в базу (БД заблокирована или ошибка записи).");
                     }
                 }
@@ -113,12 +137,15 @@ public class ImportExportService : IImportExportService
         }
         catch (Exception ex)
         {
+            _logger?.LogError("Import.XmlFailed", ex, "XML import failed");
             await _uiService.ShowToastAsync($"Ошибка импорта данных: {ex.Message}");
         }
     }
 
     public async Task ImportPdfAsync(Func<Task> refreshDataCallback)
     {
+        _logger?.Breadcrumb("import.pdf.pick");
+
         try
         {
             var filePath = await _fileService.PickFileAsync("Выберите PDF файл для импорта", [".pdf"]);
@@ -134,6 +161,7 @@ public class ImportExportService : IImportExportService
         }
         catch (Exception ex)
         {
+            _logger?.LogError("Import.PdfPickFailed", ex, "PDF import failed");
             await _uiService.ShowToastAsync("Ошибка импорта PDF.");
         }
     }
@@ -149,12 +177,14 @@ public class ImportExportService : IImportExportService
             try
             {
                 await DatesRepositorio.DeleteAllItems();
+                _logger?.LogInfo("Database.Cleared", "All transactions were deleted by the user");
                 await _uiService.ShowToastAsync("База данных очищена.");
             }
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException
                                     || ex is Microsoft.EntityFrameworkCore.DbUpdateException
                                     || ex.InnerException is Microsoft.Data.Sqlite.SqliteException)
             {
+                _logger?.LogError("Database.ClearFailed", ex, "Database clear failed; offering hard reset");
                 var hardConfirmed = await _uiService.ShowConfirmationDialogAsync(
                     "Критическая ошибка БД",
                     "База данных повреждена (malformed). Обычная очистка невозможна. Выполнить ПОЛНЫЙ сброс файла базы данных?");
@@ -162,6 +192,9 @@ public class ImportExportService : IImportExportService
                 if (hardConfirmed)
                 {
                     var success = DatesRepositorio.HardResetDatabase();
+                    _logger?.LogWarning("Database.HardReset", success
+                        ? "Database file was hard-reset"
+                        : "Database hard reset failed");
                     await _uiService.ShowToastAsync(success
                         ? "База данных удалена. Перезапустите приложение."
                         : "Ошибка удаления файла.");

@@ -130,6 +130,60 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             return $"attachments/{record.Id}";
         }
 
+        /// <summary>
+        /// Stores screenshots in a subfolder of the record attachment directory and
+        /// returns the metadata that is written to <c>feedback.jsonl</c>.
+        /// </summary>
+        public async Task<IReadOnlyList<FeedbackScreenshot>> SaveScreenshotsAsync(
+            FeedbackRecord record,
+            IReadOnlyList<ScreenshotAttachment> screenshots,
+            CancellationToken cancellationToken = default)
+        {
+            if (record == null)
+            {
+                throw new ArgumentNullException(nameof(record));
+            }
+
+            if (screenshots == null || screenshots.Count == 0)
+            {
+                return Array.Empty<FeedbackScreenshot>();
+            }
+
+            var directory = Path.Combine(
+                _options.FeedbackDirectory,
+                "attachments",
+                record.Id,
+                "screenshots");
+            Directory.CreateDirectory(directory);
+
+            var saved = new List<FeedbackScreenshot>(screenshots.Count);
+            for (var index = 0; index < screenshots.Count; index++)
+            {
+                var screenshot = screenshots[index];
+                var contentType = ScreenshotRules.ResolveContentType(
+                    screenshot.ContentType,
+                    screenshot.FileName);
+                if (contentType == null)
+                {
+                    throw new ArgumentException("Unsupported screenshot format.", nameof(screenshots));
+                }
+
+                var fileName = $"screenshot-{index + 1}{ScreenshotRules.GetExtension(contentType)}";
+                var path = Path.Combine(directory, fileName);
+                await File.WriteAllBytesAsync(path, screenshot.Content, cancellationToken)
+                    .ConfigureAwait(false);
+
+                saved.Add(new FeedbackScreenshot
+                {
+                    FileName = fileName,
+                    ContentType = contentType,
+                    SizeBytes = screenshot.Content.LongLength
+                });
+            }
+
+            return saved;
+        }
+
         public Task ClearAsync()
         {
             try
@@ -190,6 +244,56 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             {
                 return null;
             }
+        }
+
+        public async Task<byte[]?> ReadScreenshotAsync(
+            FeedbackRecord record,
+            FeedbackScreenshot screenshot,
+            CancellationToken cancellationToken = default)
+        {
+            if (screenshot == null || string.IsNullOrWhiteSpace(screenshot.FileName))
+            {
+                return null;
+            }
+
+            var directory = GetScreenshotDirectory(record);
+            if (directory == null)
+            {
+                return null;
+            }
+
+            var safeName = Path.GetFileName(screenshot.FileName);
+            if (string.IsNullOrWhiteSpace(safeName))
+            {
+                return null;
+            }
+
+            var path = Path.Combine(directory, safeName);
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            try
+            {
+                return await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public string? GetScreenshotDirectory(FeedbackRecord record)
+        {
+            var directory = GetAttachmentDirectory(record);
+            if (directory == null)
+            {
+                return null;
+            }
+
+            var screenshots = Path.Combine(directory, "screenshots");
+            return Directory.Exists(screenshots) ? screenshots : null;
         }
 
         public IEnumerable<string> ListAttachmentFiles(FeedbackRecord record)

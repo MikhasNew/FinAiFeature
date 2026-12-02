@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using EfcToXamarinAndroid.Core.Configs.ManagerCore;
+using EfcToXamarinAndroid.Core.Diagnostics;
 using EfcToXamarinAndroid.Core.Parsers;
 using HtmlAgilityPack;
 using Newtonsoft.Json.Linq;
@@ -17,17 +18,24 @@ namespace EfcToXamarinAndroid.Core.Services
         private readonly AppConfiguration _configuration;
         private readonly ReceiptParser _receiptParser;
         private readonly HttpClient _httpClient;
+        private readonly IAppLogger? _logger;
 
-        public QrCodeService(AppConfiguration configuration, ReceiptParser receiptParser)
+        public QrCodeService(AppConfiguration configuration, ReceiptParser receiptParser, IAppLogger? logger = null)
         {
             _configuration = configuration;
             _receiptParser = receiptParser;
+            _logger = logger;
             _httpClient = new HttpClient();
             _httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
         }
 
         public async Task<Receipt?> GetReceiptByUrlAsync(string url)
         {
+            _logger?.Breadcrumb("qr.url.fetch", new Dictionary<string, object?>
+            {
+                ["host"] = Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed.Host : null
+            });
+
             try
             {
                 var response = await _httpClient.GetStringAsync(url);
@@ -54,6 +62,7 @@ namespace EfcToXamarinAndroid.Core.Services
             catch (Exception ex)
             {
                 Console.WriteLine($"Error fetching receipt from URL {url}: {ex.Message}");
+                _logger?.LogWarning("QrCode.UrlFetchFailed", "Failed to fetch receipt from URL", ex);
                 return null;
             }
         }
@@ -90,6 +99,7 @@ namespace EfcToXamarinAndroid.Core.Services
             if (config == null)
             {
                 Console.WriteLine("No default QR configuration found");
+                _logger?.LogWarning("QrCode.NoConfiguration", "No active default QR configuration found");
                 return null;
             }
             return await GetReceiptByQrCodeAsync(qrString, config, dateHint);
@@ -100,8 +110,16 @@ namespace EfcToXamarinAndroid.Core.Services
             if (config.ApiConfig == null || string.IsNullOrEmpty(config.ApiConfig.Url))
             {
                 Console.WriteLine($"Configuration '{config.Name}' has no API config");
+                _logger?.LogWarning("QrCode.MissingApiConfig", "QR configuration has no API config",
+                    null, new Dictionary<string, object?> { ["config"] = config.Name });
                 return null;
             }
+
+            _logger?.Breadcrumb("qr.receipt.fetch", new Dictionary<string, object?>
+            {
+                ["config"] = config.Name,
+                ["hasDateHint"] = dateHint.HasValue
+            });
 
             try
             {
@@ -133,6 +151,8 @@ namespace EfcToXamarinAndroid.Core.Services
             catch (Exception ex)
             {
                 Console.WriteLine($"Error in GetReceiptByQrCodeAsync: {ex.Message}");
+                _logger?.LogWarning("QrCode.ReceiptFailed", "Failed to load receipt by QR code", ex,
+                    new Dictionary<string, object?> { ["config"] = config.Name });
                 return null;
             }
         }
@@ -247,6 +267,7 @@ namespace EfcToXamarinAndroid.Core.Services
             catch (Exception ex)
             {
                 Console.WriteLine($"API call error: {ex.Message}");
+                _logger?.LogWarning("QrCode.ApiCallFailed", "Receipt API call failed", ex);
                 return null;
             }
         }
@@ -410,6 +431,7 @@ namespace EfcToXamarinAndroid.Core.Services
             catch (Exception ex)
             {
                 Console.WriteLine($"Error parsing JSON response: {ex.Message}");
+                _logger?.LogWarning("QrCode.JsonParseFailed", "Failed to parse receipt JSON response", ex);
                 return null;
             }
         }

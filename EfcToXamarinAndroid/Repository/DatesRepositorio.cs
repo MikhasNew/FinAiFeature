@@ -1,5 +1,6 @@
 using EfcToXamarinAndroid.Core;
 using EfcToXamarinAndroid.Core.Configs.ManagerCore;
+using EfcToXamarinAndroid.Core.Diagnostics;
 using EfcToXamarinAndroid.Core.Filters;
 using EfcToXamarinAndroid.Core.Parsers;
 using Microsoft.EntityFrameworkCore;
@@ -200,6 +201,11 @@ namespace EfcToXamarinAndroid.Core.Repository
             //var newDataItems = new List<DataItem>();
             var newDataItems = GetNewDatas(dataItems);
             NewDataItems = newDataItems;//will move
+            DiagnosticsRuntime.Current?.Breadcrumb("db.add", new Dictionary<string, object?>
+            {
+                ["requested"] = dataItems?.Count ?? 0,
+                ["new"] = newDataItems.Count
+            });
             try
             {
                 using (var db = new DataItemContext(DbFullPath))
@@ -211,6 +217,8 @@ namespace EfcToXamarinAndroid.Core.Repository
                         await db.SaveChangesAsync();
                         DataItems.AddRange(newDataItems);
                         UpdateAutLists(DataItems);
+                        DiagnosticsRuntime.Current?.LogInfo("Db.ItemsAdded", "Data items saved",
+                            new Dictionary<string, object?> { ["count"] = newDataItems.Count });
                     }
                 }
                 return true;
@@ -218,6 +226,8 @@ namespace EfcToXamarinAndroid.Core.Repository
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine(ex.ToString());
+                DiagnosticsRuntime.Current?.LogError("Db.AddFailed", ex, "Failed to save data items",
+                    new Dictionary<string, object?> { ["count"] = newDataItems.Count });
                 return false;
             }
         }
@@ -252,6 +262,7 @@ namespace EfcToXamarinAndroid.Core.Repository
             }
             DataItems.Clear();
             UpdateAutLists(DataItems);
+            DiagnosticsRuntime.Current?.LogInfo("Db.AllDeleted", "All data items were deleted");
             return true;
         }
         public static List<DataItem> GetNewDatas(List<DataItem> dataItems)
@@ -497,10 +508,15 @@ namespace EfcToXamarinAndroid.Core.Repository
                     await db.Receipts.AddAsync(receipt);
                     await db.SaveChangesAsync();
                 }
+
+                DiagnosticsRuntime.Current?.LogInfo("Db.ReceiptSaved", "Receipt saved",
+                    new Dictionary<string, object?> { ["dataItemId"] = receipt.DataItemId });
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"SaveReceiptAsync Error: {ex}");
+                DiagnosticsRuntime.Current?.LogError("Db.ReceiptSaveFailed", ex, "Failed to save receipt",
+                    new Dictionary<string, object?> { ["dataItemId"] = receipt.DataItemId });
             }
         }
 
@@ -566,11 +582,13 @@ namespace EfcToXamarinAndroid.Core.Repository
                 Unreachable.Clear();
                 UpdateAutLists(new List<DataItem>());
                 
+                DiagnosticsRuntime.Current?.LogWarning("Db.HardReset", "Database file was hard-reset");
                 return true;
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"HardResetDatabase Error: {ex}");
+                DiagnosticsRuntime.Current?.LogError("Db.HardResetFailed", ex, "Database hard reset failed");
                 return false;
             }
         }

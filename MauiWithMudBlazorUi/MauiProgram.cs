@@ -121,6 +121,7 @@ namespace MauiAppWithMudBlazor
             builder.Services.AddSingleton<ISmsReader, DummySmsReader>();
 #endif
             builder.Services.AddSingleton<IFileService, MauiFileService>();
+            builder.Services.AddSingleton<IScreenshotPicker, MauiScreenshotPicker>();
             builder.Services.AddSingleton<IUIService, MauiUIService>();
             builder.Services.AddSingleton<IPermissionService, MauiPermissionService>();
 

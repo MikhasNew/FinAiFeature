@@ -24,6 +24,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         private readonly Task _writerTask;
         private readonly SemaphoreSlim _writeLock = new(1, 1);
         private readonly CancellationTokenSource _cts = new();
+        private int _pendingWrites;
         private int _segment;
         private string? _currentPath;
         private DateOnly _currentDate;
@@ -55,10 +56,15 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
 
             try
             {
-                _channel.Writer.TryWrite(record);
+                Interlocked.Increment(ref _pendingWrites);
+                if (!_channel.Writer.TryWrite(record))
+                {
+                    Interlocked.Decrement(ref _pendingWrites);
+                }
             }
             catch
             {
+                Interlocked.Decrement(ref _pendingWrites);
                 // Diagnostics must never break the caller.
             }
         }
@@ -184,6 +190,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         {
             try
             {
+                await FlushAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
                 await _writeLock.WaitAsync().ConfigureAwait(false);
                 try
                 {
@@ -223,9 +230,29 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         public async Task FlushAsync(TimeSpan timeout)
         {
             var deadline = DateTime.UtcNow + timeout;
-            while (_channel.Reader.Count > 0 && DateTime.UtcNow < deadline)
+            while ((_channel.Reader.Count > 0 || Volatile.Read(ref _pendingWrites) > 0) &&
+                   DateTime.UtcNow < deadline)
             {
                 await Task.Delay(25).ConfigureAwait(false);
+            }
+
+            // Also wait for a concurrent critical write that already holds the lock.
+            var remaining = deadline - DateTime.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            try
+            {
+                if (await _writeLock.WaitAsync(remaining).ConfigureAwait(false))
+                {
+                    _writeLock.Release();
+                }
+            }
+            catch
+            {
+                // Best effort.
             }
         }
 
@@ -267,6 +294,10 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                     catch
                     {
                         // Drop a single record, keep the writer alive.
+                    }
+                    finally
+                    {
+                        Interlocked.Decrement(ref _pendingWrites);
                     }
                 }
             }

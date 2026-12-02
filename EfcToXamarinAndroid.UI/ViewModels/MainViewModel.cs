@@ -131,7 +131,8 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             IDataService dataService,
             IUIService uiService,
             IPermissionService permissionService,
-            IQrCodeService qrCodeService)
+            IQrCodeService qrCodeService,
+            EfcToXamarinAndroid.Core.Diagnostics.IAppLogger? logger = null)
         {
             _uiService = uiService;
             _appConfiguration = ConfigurationManager.ConfigManager.BankConfigurationFromJson
@@ -139,9 +140,9 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             _filterService = new FilterService();
             _statisticsService = new StatisticsService(_filterService);
             _dataManagementService = new DataManagementService(_statisticsService);
-            _importExportService = new ImportExportService(fileService, dataService, uiService, _appConfiguration);
-            _smsProcessingService = new SmsProcessingService(smsReader, permissionService, dataService, uiService, _appConfiguration);
-            _itemOperationsService = new ItemOperationsService(qrCodeService);
+            _importExportService = new ImportExportService(fileService, dataService, uiService, _appConfiguration, logger);
+            _smsProcessingService = new SmsProcessingService(smsReader, permissionService, dataService, uiService, _appConfiguration, logger);
+            _itemOperationsService = new ItemOperationsService(qrCodeService, logger);
         }
 
         public async Task InitializeAsync()

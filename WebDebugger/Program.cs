@@ -30,6 +30,7 @@ builder.Services.AddScoped<MainViewModel>();
 // Web Stubs
 builder.Services.AddSingleton<ISmsReader, WebSmsReader>();
 builder.Services.AddScoped<IFileService, WebFileService>();
+builder.Services.AddScoped<IScreenshotPicker, WebScreenshotPicker>();
 builder.Services.AddScoped<IUIService, WebUIService>();
 builder.Services.AddScoped<IQrCodeService, QrCodeService>();
 builder.Services.AddSingleton<IPermissionService, WebPermissionService>();
@@ -125,6 +126,13 @@ app.MapGet("/api/diagnostics/export", async (DiagnosticsService service) =>
     var path = await service.ExportZipAsync();
     return Results.File(path, "application/zip", Path.GetFileName(path));
 });
+app.MapGet(
+    "/api/diagnostics/feedback/{feedbackId}/export",
+    async (string feedbackId, bool includeScreenshots, DiagnosticsService service) =>
+    {
+        var path = await service.ExportFeedbackAsync(feedbackId, includeScreenshots);
+        return Results.File(path, "application/zip", Path.GetFileName(path));
+    });
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

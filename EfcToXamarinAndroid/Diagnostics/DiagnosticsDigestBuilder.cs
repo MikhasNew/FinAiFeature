@@ -222,14 +222,23 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                         var rating = record.Rating.HasValue ? $" rating={record.Rating}/5" : string.Empty;
                         var attachment = record.DiagnosticsAttached ? "diagnostics attached" : "no diagnostics";
                         var contact = string.IsNullOrWhiteSpace(record.Contact) ? string.Empty : ", contact provided";
+                        var screenshotCount = record.Screenshots is { Count: > 0 }
+                            ? $", {record.Screenshots.Count} screenshot(s)"
+                            : string.Empty;
 
                         builder.AppendLine(
-                            $"- `{record.CreatedAt:yyyy-MM-dd HH:mm}` {record.Screen ?? "/"}{rating} ({attachment}{contact}) ref `{record.Id}`");
+                            $"- `{record.CreatedAt:yyyy-MM-dd HH:mm}` {record.Screen ?? "/"}{rating} ({attachment}{contact}{screenshotCount}) ref `{record.Id}`");
                         builder.AppendLine($"  - What happened: {Sanitize(record.Message, 600)}");
 
                         if (!string.IsNullOrWhiteSpace(record.Expected))
                         {
                             builder.AppendLine($"  - Expected: {Sanitize(record.Expected, 400)}");
+                        }
+
+                        if (record.Screenshots is { Count: > 0 })
+                        {
+                            builder.AppendLine(
+                                $"  - Screenshots in archive (not redacted): {string.Join(", ", record.Screenshots.Select(item => item.FileName))}");
                         }
                     }
 
@@ -243,6 +252,9 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             builder.AppendLine("2. Ask for root-cause hypotheses per fingerprint, referencing the stack frames.");
             builder.AppendLine("3. Ask for a short, testable fix plan and the files that likely need changes.");
             builder.AppendLine("4. Ask which additional data would confirm or reject each hypothesis.");
+            builder.AppendLine();
+            builder.AppendLine("> Screenshots referenced above are binary files inside the export archive.");
+            builder.AppendLine("> They are not redacted automatically, so inspect them manually before sharing.");
             builder.AppendLine();
 
             return builder.ToString();

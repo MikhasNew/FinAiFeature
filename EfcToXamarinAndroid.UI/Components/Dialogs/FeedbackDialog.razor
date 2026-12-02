@@ -1,4 +1,5 @@
 @inject DiagnosticsService Diagnostics
+@inject IScreenshotPicker ScreenshotPicker
 @inject ISnackbar Snackbar
 
 <MudDialog>
@@ -60,6 +61,42 @@
                    Label="Приложить диагностику"
                    Color="Color.Primary" />
 
+        <div class="d-flex align-center gap-2 flex-wrap mt-2">
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.AddPhotoAlternate"
+                       OnClick="PickScreenshotsAsync"
+                       Disabled="_submitting || _picking || _screenshots.Count >= MaxScreenshots">
+                Добавить скриншот (@_screenshots.Count/@MaxScreenshots)
+            </MudButton>
+            <MudText Typo="Typo.caption">PNG, JPEG, WEBP или GIF</MudText>
+        </div>
+
+        @if (_screenshots.Count > 0)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                Скриншоты сохраняются как есть и не редактируются автоматически.
+                Проверьте, что на изображениях нет личных данных.
+            </MudAlert>
+
+            <div class="d-flex gap-2 flex-wrap mt-2 mb-2">
+                @foreach (var screenshot in _screenshots)
+                {
+                    <div style="position: relative; width: 132px;">
+                        <img src="@ToDataUrl(screenshot)"
+                             alt="Скриншот"
+                             style="width: 132px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--mud-palette-lines-default);" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                       Size="Size.Small"
+                                       OnClick="@(() => RemoveScreenshot(screenshot))"
+                                       Style="position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,0.6); color: white;" />
+                        <MudText Typo="Typo.caption" Class="d-block">@FormatSize(screenshot.Content.LongLength)</MudText>
+                    </div>
+                }
+            </div>
+        }
+
         @if (_preview is not null)
         {
             <MudExpansionPanels Class="mt-2">
@@ -91,7 +128,7 @@
         }
 
         <MudCheckBox @bind-Value="_consent"
-                     Label="Согласен сохранить отзыв и выбранную диагностику на устройстве"
+                     Label="Согласен сохранить отзыв, скриншоты и выбранную диагностику на устройстве"
                      Color="Color.Primary"
                      Class="mt-3" />
     </DialogContent>
@@ -123,7 +160,11 @@
     private bool _attachDiagnostics = true;
     private bool _consent;
     private bool _submitting;
+    private bool _picking;
     private FeedbackAttachmentPreview? _preview;
+    private readonly List<ScreenshotAttachment> _screenshots = new();
+
+    private int MaxScreenshots => Math.Max(1, Diagnostics.Options.MaxFeedbackScreenshots);
 
     protected override async Task OnInitializedAsync()
     {
@@ -142,6 +183,109 @@
     }
 
     private void Cancel() => MudDialog.Cancel();
+
+    private async Task PickScreenshotsAsync()
+    {
+        if (_submitting || _picking)
+        {
+            return;
+        }
+
+        var remaining = MaxScreenshots - _screenshots.Count;
+        if (remaining <= 0)
+        {
+            Snackbar.Add($"Можно приложить не больше {MaxScreenshots} скриншотов", Severity.Warning);
+            return;
+        }
+
+        _picking = true;
+        try
+        {
+            var picked = await ScreenshotPicker.PickAsync(
+                Diagnostics.CreateScreenshotPickOptions(remaining));
+
+            foreach (var screenshot in picked)
+            {
+                if (_screenshots.Count >= MaxScreenshots)
+                {
+                    break;
+                }
+
+                var error = ValidateScreenshot(screenshot);
+                if (error != null)
+                {
+                    Snackbar.Add(error, Severity.Warning);
+                    continue;
+                }
+
+                _screenshots.Add(screenshot);
+            }
+        }
+        catch (Exception exception)
+        {
+            Diagnostics.LogError("Feedback.ScreenshotPickFailed", exception);
+            Snackbar.Add(
+                string.IsNullOrWhiteSpace(exception.Message)
+                    ? "Не удалось добавить скриншот"
+                    : exception.Message,
+                Severity.Error);
+        }
+        finally
+        {
+            _picking = false;
+        }
+    }
+
+    private string? ValidateScreenshot(ScreenshotAttachment screenshot)
+    {
+        if (screenshot?.Content is not { Length: > 0 })
+        {
+            return "Выбранный файл пуст";
+        }
+
+        var contentType = ScreenshotRules.ResolveContentType(screenshot.ContentType, screenshot.FileName);
+        if (contentType == null)
+        {
+            return "Поддерживаются только PNG, JPEG, WEBP и GIF";
+        }
+
+        if (!ScreenshotRules.HasValidImageSignature(screenshot.Content, contentType))
+        {
+            return "Выбранный файл не является корректным изображением";
+        }
+
+        if (screenshot.Content.LongLength > Diagnostics.Options.MaxScreenshotBytes)
+        {
+            return $"Один скриншот не должен быть больше {FormatSize(Diagnostics.Options.MaxScreenshotBytes)}";
+        }
+
+        var total = _screenshots.Sum(item => item.Content.LongLength) + screenshot.Content.LongLength;
+        if (total > Diagnostics.Options.MaxScreenshotTotalBytes)
+        {
+            return $"Суммарный размер скриншотов не должен превышать {FormatSize(Diagnostics.Options.MaxScreenshotTotalBytes)}";
+        }
+
+        return null;
+    }
+
+    private void RemoveScreenshot(ScreenshotAttachment screenshot) => _screenshots.Remove(screenshot);
+
+    private static string ToDataUrl(ScreenshotAttachment screenshot)
+    {
+        var contentType = ScreenshotRules.ResolveContentType(screenshot.ContentType, screenshot.FileName)
+                          ?? "image/png";
+        return $"data:{contentType};base64,{Convert.ToBase64String(screenshot.Content)}";
+    }
+
+    private static string FormatSize(long bytes)
+    {
+        const long kilobyte = 1024;
+        const long megabyte = kilobyte * 1024;
+
+        return bytes >= megabyte
+            ? $"{bytes / (double)megabyte:0.#} МБ"
+            : $"{Math.Max(1, bytes / kilobyte)} КБ";
+    }
 
     private async Task SubmitAsync()
     {
@@ -168,6 +312,7 @@
                 Expected = _expected,
                 Contact = _contact,
                 AttachDiagnostics = _attachDiagnostics,
+                Screenshots = _screenshots.ToList(),
                 Consent = true
             });
 

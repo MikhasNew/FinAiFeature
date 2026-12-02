@@ -1,4 +1,5 @@
 using EfcToXamarinAndroid.Core.Configs.ManagerCore;
+using EfcToXamarinAndroid.Core.Diagnostics;
 using EfcToXamarinAndroid.Core.Enums;
 using EfcToXamarinAndroid.Core.Parsers;
 using EfcToXamarinAndroid.Core.Repository;
@@ -14,10 +15,12 @@ namespace EfcToXamarinAndroid.Core.Services;
 public class ItemOperationsService : IItemOperationsService
 {
     private readonly IQrCodeService _qrCodeService;
+    private readonly IAppLogger? _logger;
 
-    public ItemOperationsService(IQrCodeService qrCodeService)
+    public ItemOperationsService(IQrCodeService qrCodeService, IAppLogger? logger = null)
     {
         _qrCodeService = qrCodeService;
+        _logger = logger;
     }
 
     public Dictionary<int, string> MccCodes =>
@@ -72,6 +75,13 @@ public class ItemOperationsService : IItemOperationsService
         Func<Task>? refreshDataCallback = null,
         bool learnSmsOperationType = false)
     {
+        _logger?.Breadcrumb(id == 0 ? "item.create" : "item.update", new Dictionary<string, object?>
+        {
+            ["id"] = id,
+            ["hasReceipt"] = receipt != null,
+            ["learnSmsType"] = learnSmsOperationType
+        });
+
         var existingItem = id == 0 ? null : await DatesRepositorio.GetDataItem(id);
         if (learnSmsOperationType &&
             existingItem?.OperacionTyp == OperacionTyps.UNREACHABLE &&
@@ -133,6 +143,13 @@ public class ItemOperationsService : IItemOperationsService
         {
             await refreshDataCallback();
         }
+
+        _logger?.LogInfo("Item.Saved", id == 0 ? "Item created" : "Item updated",
+            new Dictionary<string, object?>
+            {
+                ["id"] = dataItemId,
+                ["hasReceipt"] = receipt != null
+            });
     }
 
     private static async Task LearnSmsOperationTypeAsync(
@@ -182,6 +199,11 @@ public class ItemOperationsService : IItemOperationsService
     {
         if (string.IsNullOrEmpty(item.PendingQrCode)) return false;
 
+        _logger?.Breadcrumb("item.receipt.retry", new Dictionary<string, object?>
+        {
+            ["id"] = item.Id
+        });
+
         try
         {
             var data = FnsQrParser.Parse(item.PendingQrCode);
@@ -196,12 +218,16 @@ public class ItemOperationsService : IItemOperationsService
                 item.PendingQrCode = null;
 
                 await UpdateItemValueAsync(item.Id, item, receipt, null, refreshDataCallback);
+                _logger?.LogInfo("Item.ReceiptRetried", "Receipt attached after retry",
+                    new Dictionary<string, object?> { ["id"] = item.Id });
                 return true;
             }
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"RetryReceiptAsync Error: {ex.Message}");
+            _logger?.LogWarning("Item.ReceiptRetryFailed", "Receipt retry failed", ex,
+                new Dictionary<string, object?> { ["id"] = item.Id });
         }
         return false;
     }

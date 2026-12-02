@@ -50,6 +50,15 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         /// <summary>Hard cap for a single serialized log record.</summary>
         public int MaxRecordBytes { get; set; } = 64 * 1024;
 
+        /// <summary>Maximum number of screenshots a user may attach to one feedback record.</summary>
+        public int MaxFeedbackScreenshots { get; set; } = 3;
+
+        /// <summary>Maximum size of one attached screenshot.</summary>
+        public long MaxScreenshotBytes { get; set; } = 5 * 1024 * 1024;
+
+        /// <summary>Maximum combined size of all screenshots attached to one feedback record.</summary>
+        public long MaxScreenshotTotalBytes { get; set; } = 12 * 1024 * 1024;
+
         /// <summary>When false, Debug-level records are dropped before hitting the disk.</summary>
         public bool CaptureDebugLevel { get; set; }
 

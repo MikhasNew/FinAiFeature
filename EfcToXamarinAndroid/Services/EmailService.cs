@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using EfcToXamarinAndroid.Core.Configs.ManagerCore;
+using EfcToXamarinAndroid.Core.Diagnostics;
 using EfcToXamarinAndroid.Core.Parsers;
 using MailKit;
 using MailKit.Net.Imap;
@@ -18,27 +19,43 @@ namespace EfcToXamarinAndroid.Core.Services
         private readonly ReceiptParser _receiptParser;
         private readonly ReceiptProcessor _receiptProcessor;
         private readonly OAuthService _oauthService;
+        private readonly IAppLogger? _logger;
 
-        public EmailService(AppConfiguration configuration, ReceiptParser receiptParser, OAuthService oauthService, ReceiptProcessor receiptProcessor)
+        public EmailService(AppConfiguration configuration, ReceiptParser receiptParser, OAuthService oauthService, ReceiptProcessor receiptProcessor, IAppLogger? logger = null)
         {
             _configuration = configuration;
             _receiptParser = receiptParser;
             _oauthService = oauthService;
             _receiptProcessor = receiptProcessor;
+            _logger = logger;
         }
 
         public async Task SyncReceiptsAsync()
         {
-            var receipts = await FetchReceiptsAsync();
-            if (receipts.Count > 0)
+            using var scope = _logger?.BeginCorrelation("email-sync");
+            _logger?.Breadcrumb("email.sync");
+            try
             {
-                await _receiptProcessor.ProcessReceiptsAsync(receipts);
+                var receipts = await FetchReceiptsAsync();
+                if (receipts.Count > 0)
+                {
+                    await _receiptProcessor.ProcessReceiptsAsync(receipts);
+                }
+
+                _logger?.LogInfo("Email.SyncCompleted", "Email receipt sync completed",
+                    new Dictionary<string, object?> { ["receipts"] = receipts.Count });
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError("Email.SyncFailed", ex, "Email receipt sync failed");
+                throw;
             }
         }
 
         public async Task<bool> TestConnectionAsync()
         {
             var settings = _configuration.EmailSettings;
+            _logger?.Breadcrumb("email.test");
 
             if (string.IsNullOrEmpty(settings.ImapHost))
                 throw new Exception("Не указан IMAP хост.");
@@ -73,6 +90,7 @@ namespace EfcToXamarinAndroid.Core.Services
             catch (Exception ex)
             {
                 Console.WriteLine($"Email Connection Test Failed: {ex.Message}");
+                _logger?.LogWarning("Email.ConnectionTestFailed", "Email connection test failed", ex);
                 throw new Exception($"Ошибка подключения: {ex.Message}");
             }
         }
@@ -81,6 +99,10 @@ namespace EfcToXamarinAndroid.Core.Services
         {
             var settings = _configuration.EmailSettings;
             var receipts = new List<Receipt>();
+            _logger?.Breadcrumb("email.fetch", new Dictionary<string, object?>
+            {
+                ["folder"] = string.IsNullOrEmpty(settings.FolderToScan) ? "INBOX" : settings.FolderToScan
+            });
 
             // --- ИСПРАВЛЕННАЯ ПРОВЕРКА ---
             // Для OAuth пароль не нужен, но нужен Email и AccessToken. 
@@ -93,6 +115,13 @@ namespace EfcToXamarinAndroid.Core.Services
             if (!isHostValid || !isAuthValid)
             {
                 Console.WriteLine("[EmailService] Validation failed: Check ImapHost, Email or Credentials.");
+                _logger?.LogWarning("Email.SettingsIncomplete", "Email settings are incomplete",
+                    null, new Dictionary<string, object?>
+                    {
+                        ["hostValid"] = isHostValid,
+                        ["authValid"] = isAuthValid,
+                        ["useOAuth"] = settings.UseOAuth
+                    });
                 return receipts;
             }
             // ----------------------------
@@ -184,23 +213,30 @@ namespace EfcToXamarinAndroid.Core.Services
             catch (MailKit.Security.AuthenticationException authEx)
             {
                 Console.WriteLine($"[EmailService] Auth failed: {authEx.Message}");
+                _logger?.LogWarning("Email.AuthFailed", "Email authentication failed", authEx);
                 throw new Exception("Ошибка аутентификации. Проверьте токен или пароль.", authEx);
             }
             catch (MailKit.Net.Imap.ImapProtocolException imapEx)
             {
                 Console.WriteLine($"[EmailService] IMAP error: {imapEx.Message}");
+                _logger?.LogWarning("Email.ImapFailed", "IMAP protocol error", imapEx);
                 throw new Exception("Ошибка IMAP протокола. Проверьте настройки сервера.", imapEx);
             }
             catch (System.Net.Sockets.SocketException socketEx)
             {
                 Console.WriteLine($"[EmailService] Network error: {socketEx.Message}");
+                _logger?.LogWarning("Email.NetworkFailed", "Email network error", socketEx);
                 throw new Exception("Ошибка сети. Проверьте подключение к интернету.", socketEx);
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"[EmailService] Unexpected error: {ex}");
+                _logger?.LogError("Email.FetchFailed", ex, "Failed to fetch email receipts");
                 throw new Exception($"Ошибка при получении писем: {ex.Message}", ex);
             }
+
+            _logger?.LogInfo("Email.Fetched", "Email receipts fetched",
+                new Dictionary<string, object?> { ["receipts"] = receipts.Count });
 
             return receipts;
         }

@@ -3,18 +3,35 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using EfcToXamarinAndroid.Core.Diagnostics;
 using EfcToXamarinAndroid.Core.Repository;
 
 namespace EfcToXamarinAndroid.Core.Services
 {
     public class ReceiptProcessor
     {
+        private readonly IAppLogger? _logger;
+
+        public ReceiptProcessor(IAppLogger? logger = null)
+        {
+            _logger = logger;
+        }
+
         public async Task ProcessReceiptsAsync(List<Receipt> receipts)
         {
             Console.WriteLine($"[ReceiptProcessor] Starting processing {receipts?.Count ?? 0} receipts...");
             if (receipts == null || !receipts.Any()) return;
 
+            using var scope = _logger?.BeginCorrelation("receipts");
+            var matched = 0;
+            var created = 0;
+            var skipped = 0;
             var newItemsToAdd = new List<DataItem>();
+
+            _logger?.Breadcrumb("receipts.process", new Dictionary<string, object?>
+            {
+                ["count"] = receipts.Count
+            });
 
             try
             {
@@ -35,6 +52,7 @@ namespace EfcToXamarinAndroid.Core.Services
                         if (receiptSum == 0)
                         {
                             Console.WriteLine($"[ReceiptProcessor] Skipping empty sum.");
+                            skipped++;
                             continue;
                         }
 
@@ -56,6 +74,7 @@ namespace EfcToXamarinAndroid.Core.Services
                         if (match != null)
                         {
                             Console.WriteLine($"[ReceiptProcessor] MATCH FOUND! ID: {match.Id}");
+                            matched++;
                             // Link to existing transaction
                             match.Receipt = receipt;
                             
@@ -76,6 +95,7 @@ namespace EfcToXamarinAndroid.Core.Services
                             newItem.IsNewDataItem = true;
 
                             newItemsToAdd.Add(newItem);
+                            created++;
                         }
                     }
 
@@ -98,10 +118,20 @@ namespace EfcToXamarinAndroid.Core.Services
 
                 // Trigger UI update
                 await DatesRepositorio.SetDatasFromDB();
+
+                _logger?.LogInfo("Receipts.Processed", "Receipts processed", new Dictionary<string, object?>
+                {
+                    ["total"] = receipts.Count,
+                    ["matched"] = matched,
+                    ["created"] = created,
+                    ["skipped"] = skipped
+                });
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"[ReceiptProcessor] CRITICAL ERROR: {ex}");
+                _logger?.LogError("Receipts.ProcessFailed", ex, "Receipt processing failed",
+                    new Dictionary<string, object?> { ["total"] = receipts.Count });
                 throw;
             }
         }

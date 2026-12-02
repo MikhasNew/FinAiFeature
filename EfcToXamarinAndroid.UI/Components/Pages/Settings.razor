@@ -195,7 +195,12 @@
         Config.Diagnostics ??= new EfcToXamarinAndroid.Core.Diagnostics.DiagnosticsSettings();
     }
 
-    private void Save() => ConfigurationManager.ConfigManager.Save();
+    private void Save()
+    {
+        Config.Diagnostics ??= new EfcToXamarinAndroid.Core.Diagnostics.DiagnosticsSettings();
+        Diagnostics.UpdateSettings(Config.Diagnostics);
+        ConfigurationManager.ConfigManager.Save();
+    }
 
     private void SaveDiagnostics()
     {

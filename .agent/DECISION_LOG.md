@@ -117,6 +117,21 @@ When you complete a task that involves a non-obvious fix, a change in architectu
 ## 🏛 Architectural Decisions
 *Rationale for why certain patterns or libraries are used.*
 
+### [2026-11-30] - Local Diagnostics, Feedback Collection and AI Digest
+- **Context**: Crashes and user complaints were hard to reproduce because logs were scattered across `Console.WriteLine`, debugger output and platform handlers, and there was no way to export a useful report.
+- **Decision**: Add an append-only JSONL diagnostics subsystem that is independent of SQLite and survives `HardResetDatabase`:
+  - Storage lives in `{AppData}/diagnostics/{logs,feedback,exports}` via `IAppStoragePaths`, so Core stays MAUI-free.
+  - `DiagnosticsService` implements `IAppLogger` and is the single facade for structured logs, breadcrumbs, correlation scopes, feedback, export and digest generation.
+  - `DiagnosticsLoggerProvider` bridges `Microsoft.Extensions.Logging` (EF Core, ASP.NET, MAUI) into the same JSONL stream.
+  - Rotation keeps 7 files x 2 MB by default (configurable), retention is 14 days.
+  - Two privacy profiles: `Diagnostic` (default; keeps amounts, MCC and bank data) and `Strict` (also removes financial fields). Credentials, tokens, email, phones, cards and IBANs are always removed.
+  - User feedback is stored as a self-contained record; optional attachments contain breadcrumbs, recent errors and recent logs.
+  - Export produces a ZIP with `README.md`, logs, feedback and attachments; MAUI uses the share sheet, WebDebugger exposes `/api/diagnostics/export`.
+  - AI analysis stays external: `Tools/DiagnosticsDigest` and `docs/AI_FEEDBACK_ANALYSIS.md` turn an export into a Markdown digest and a ready prompt.
+- **Rationale**: Keeping diagnostics outside the finance database means a corrupt DB can still be reported. Append-only JSONL is crash-friendly and easy to inspect with `jq`. Redaction happens before serialization so raw secrets never reach disk.
+- **Key gotcha**: `FlushAsync` must wait for the writer lock, not only for the channel to empty; otherwise a record can be dequeued but not yet written when the app suspends.
+- **Files**: `EfcToXamarinAndroid/Diagnostics/*`, `MauiWithMudBlazorUi/MauiProgram.cs`, `WebDebugger/Program.cs`, `EfcToXamarinAndroid.UI/Components/Pages/Diagnostics.razor`, `Tools/DiagnosticsDigest/*`, `docs/DIAGNOSTICS.md`, `docs/AI_FEEDBACK_ANALYSIS.md`
+
 ### [2026-04-11] - MainViewModel Decomposition into 6 Services
 - **Context**: `MainViewModel.cs` had grown to **1568 lines**, violating SRP and making testing nearly impossible. It mixed filtering, statistics calculation, data management, import/export, SMS processing, and item CRUD operations.
 - **Decision**: Extracted 6 specialized services from MainViewModel:
@@ -166,6 +181,15 @@ When you complete a task that involves a non-obvious fix, a change in architectu
 - **Context**: Resolving duplicates was previously manual or implicitly missing an automatic batch processor. The user needed a way to resolve multiple found duplicates simultaneously based on their confidence score (diff in minutes).
 - **Decision**: Added `AutoResolveDuplicatesAsync(DuplicateSeverity severity)` to `MainViewModel`. It re-applies a sliding-window algorithm (matching by sum/oldsum within 5 minutes) to group duplicated items. Then it selects exactly ONE item per group to keep, prioritizing items with Receipts or parsed PendingQrCodes, followed by MCC description, then earliest date.
 - **Rationale**: Re-applying the sliding window during resolution instead of saving complex "Group IDs" in the database keeps the database schema clean and avoids migration overhead. The `DuplicateSeverity` enum allows users to trust the algorithm automatically only on the highest confidence matches.
+
+### [2026-12-01] - Screenshot Attachments for Feedback
+- **Context**: Text feedback and logs often miss visual layout defects, so users need to attach screenshots to a report.
+- **Decision**:
+  1. Added `IScreenshotPicker` per host: native `FilePicker` on MAUI, hidden browser `<input type="file">` via `finAi.pickImages` on WebDebugger.
+  2. Screenshots are validated in Core (PNG/JPEG/WEBP/GIF signature, 3 images, 5 MB each, 12 MB total by default) and stored in `feedback/attachments/<id>/screenshots/`.
+  3. The feedback dialog shows previews, allows removal and warns that images are not redacted.
+  4. The ZIP export and digest include screenshot files/counts; the digest never embeds binary data.
+- **Rationale**: Keeps diagnostics storage append-only and host-agnostic while making visual defects reproducible. Screenshot redaction is not reliable, so the UI requires explicit consent and manual review instead of pretending images are safe.
 
 ### [YYYY-MM-DD] - Short Description
 - **Context**: 

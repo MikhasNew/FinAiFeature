@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -62,7 +63,9 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         {
             lock (_screenLock)
             {
-                _screen = string.IsNullOrWhiteSpace(screen) ? null : screen;
+                _screen = string.IsNullOrWhiteSpace(screen)
+                    ? null
+                    : _redactor.RedactText(screen);
             }
         }
 
@@ -223,13 +226,15 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 throw new InvalidOperationException("User consent is required before saving feedback.");
             }
 
+            var screenshots = PrepareScreenshots(draft);
+
             var record = new FeedbackRecord
             {
                 Type = NormalizeType(draft.Type),
                 Rating = draft.Rating is >= 1 and <= 5 ? draft.Rating : null,
-                Message = Truncate(draft.Message.Trim(), 8000) ?? string.Empty,
-                Expected = Truncate(draft.Expected?.Trim(), 4000),
-                Contact = Truncate(draft.Contact?.Trim(), 200),
+                Message = _redactor.RedactText(Truncate(draft.Message.Trim(), 8000)) ?? string.Empty,
+                Expected = _redactor.RedactText(Truncate(draft.Expected?.Trim(), 4000)),
+                Contact = _redactor.RedactText(Truncate(draft.Contact?.Trim(), 200)),
                 Screen = CurrentScreen,
                 Platform = _paths.Platform,
                 AppVersion = _paths.AppVersion,
@@ -237,21 +242,25 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 CorrelationId = CurrentCorrelationId,
                 DiagnosticsAttached = draft.AttachDiagnostics,
                 PrivacyMode = _options.PrivacyMode.ToString().ToLowerInvariant(),
-                Context = draft.Context == null
-                    ? null
-                    : new Dictionary<string, object?>(draft.Context, StringComparer.OrdinalIgnoreCase)
+                Context = _redactor.RedactDictionary(draft.Context)
             };
 
-            if (draft.AttachDiagnostics)
+            if (draft.AttachDiagnostics || screenshots.Count > 0)
             {
-                var recent = await _logStore.ReadRecentAsync(200, cancellationToken).ConfigureAwait(false);
-                var crashes = await _logStore.ReadCrashesAsync(20, cancellationToken).ConfigureAwait(false);
-                var errors = recent
-                    .Concat(crashes)
-                    .Where(IsError)
-                    .OrderByDescending(item => item.Ts)
-                    .Take(50)
-                    .ToList();
+                IReadOnlyList<LogRecord> recent = Array.Empty<LogRecord>();
+                List<LogRecord> errors = new();
+
+                if (draft.AttachDiagnostics)
+                {
+                    recent = await _logStore.ReadRecentAsync(200, cancellationToken).ConfigureAwait(false);
+                    var crashes = await _logStore.ReadCrashesAsync(20, cancellationToken).ConfigureAwait(false);
+                    errors = recent
+                        .Concat(crashes)
+                        .Where(IsError)
+                        .OrderByDescending(item => item.Ts)
+                        .Take(50)
+                        .ToList();
+                }
 
                 var attachment = new
                 {
@@ -264,13 +273,23 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 };
 
                 var contextJson = JsonSerializer.Serialize(attachment, DiagnosticsJson.Indented);
-                var snapshot = string.Join(
-                    "\n",
-                    recent.Select(item => JsonSerializer.Serialize(item, DiagnosticsJson.Compact)));
+                var snapshot = draft.AttachDiagnostics
+                    ? string.Join(
+                        "\n",
+                        recent.Select(item => JsonSerializer.Serialize(item, DiagnosticsJson.Compact)))
+                    : null;
 
                 record.AttachmentPath = await _feedbackStore
                     .SaveAttachmentAsync(record, contextJson, snapshot, cancellationToken)
                     .ConfigureAwait(false);
+
+                if (screenshots.Count > 0)
+                {
+                    record.Screenshots = (await _feedbackStore
+                        .SaveScreenshotsAsync(record, screenshots, cancellationToken)
+                        .ConfigureAwait(false))
+                        .ToList();
+                }
             }
 
             await _feedbackStore.AppendAsync(record, cancellationToken).ConfigureAwait(false);
@@ -281,7 +300,8 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 new Dictionary<string, object?>
                 {
                     ["feedbackId"] = record.Id,
-                    ["diagnosticsAttached"] = record.DiagnosticsAttached
+                    ["diagnosticsAttached"] = record.DiagnosticsAttached,
+                    ["screenshotCount"] = record.Screenshots?.Count ?? 0
                 });
 
             return record;
@@ -329,6 +349,90 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 .ReadAttachmentAsync(record, "context.json", cancellationToken)
                 .ConfigureAwait(false);
         }
+
+        public async Task<string> ExportFeedbackAsync(
+            string feedbackId,
+            bool includeScreenshots = false,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(feedbackId))
+            {
+                throw new ArgumentException("Feedback ID is required.", nameof(feedbackId));
+            }
+
+            var records = await _feedbackStore.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+            var record = records.FirstOrDefault(item =>
+                string.Equals(item.Id, feedbackId, StringComparison.Ordinal));
+            if (record == null)
+            {
+                throw new KeyNotFoundException("The selected feedback record was not found.");
+            }
+
+            var contextJson = await _feedbackStore
+                .ReadAttachmentAsync(record, "context.json", cancellationToken)
+                .ConfigureAwait(false);
+            var logSnapshot = await _feedbackStore
+                .ReadAttachmentAsync(record, "logs.jsonl", cancellationToken)
+                .ConfigureAwait(false);
+
+            if (record.DiagnosticsAttached &&
+                !string.IsNullOrWhiteSpace(record.AttachmentPath) &&
+                contextJson == null)
+            {
+                throw new IOException("The selected feedback's diagnostic snapshot is unavailable.");
+            }
+
+            var screenshots = new List<ScreenshotAttachment>();
+            if (includeScreenshots && record.Screenshots is { Count: > 0 })
+            {
+                foreach (var metadata in record.Screenshots)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var content = await _feedbackStore
+                        .ReadScreenshotAsync(record, metadata, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (content == null)
+                    {
+                        throw new IOException("A selected feedback screenshot is unavailable.");
+                    }
+
+                    screenshots.Add(new ScreenshotAttachment
+                    {
+                        FileName = metadata.FileName,
+                        ContentType = metadata.ContentType,
+                        Content = content
+                    });
+                }
+            }
+
+            return await DiagnosticsExporter.ExportFeedbackAsync(
+                _options,
+                record,
+                contextJson,
+                logSnapshot,
+                screenshots,
+                _redactor,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        public Task<byte[]?> GetFeedbackScreenshotAsync(
+            FeedbackRecord record,
+            FeedbackScreenshot screenshot,
+            CancellationToken cancellationToken = default)
+        {
+            return _feedbackStore.ReadScreenshotAsync(record, screenshot, cancellationToken);
+        }
+
+        /// <summary>Picker options that respect the current screenshot limits.</summary>
+        public ScreenshotPickOptions CreateScreenshotPickOptions(int maxCount) =>
+            new()
+            {
+                MaxCount = Math.Min(
+                    Math.Max(1, maxCount),
+                    Math.Max(1, _options.MaxFeedbackScreenshots)),
+                MaxFileBytes = Math.Max(1, _options.MaxScreenshotBytes),
+                Title = "Выберите скриншоты"
+            };
 
         public Task<string> ExportZipAsync(CancellationToken cancellationToken = default) =>
             DiagnosticsExporter.ExportAsync(_options, _paths, cancellationToken);
@@ -468,14 +572,89 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                     .Select(item => new Breadcrumb
                     {
                         Ts = item.Ts,
-                        Action = item.Action,
-                        Screen = item.Screen,
+                        Action = _redactor.RedactText(item.Action) ?? string.Empty,
+                        Screen = _redactor.RedactText(item.Screen),
                         Data = item.Data == null
                             ? null
-                            : new Dictionary<string, object?>(item.Data, StringComparer.OrdinalIgnoreCase)
+                            : _redactor.RedactDictionary(item.Data)
                     })
                     .ToList();
             }
+        }
+
+        private List<ScreenshotAttachment> PrepareScreenshots(FeedbackDraft draft)
+        {
+            var source = draft.Screenshots;
+            if (source == null || source.Count == 0)
+            {
+                return new List<ScreenshotAttachment>();
+            }
+
+            var maxCount = Math.Max(1, _options.MaxFeedbackScreenshots);
+            if (source.Count > maxCount)
+            {
+                throw new ArgumentException($"Можно приложить не больше {maxCount} скриншотов.");
+            }
+
+            var maxBytes = Math.Max(1, _options.MaxScreenshotBytes);
+            var maxTotalBytes = Math.Max(maxBytes, _options.MaxScreenshotTotalBytes);
+            var totalBytes = 0L;
+            var result = new List<ScreenshotAttachment>(source.Count);
+
+            foreach (var screenshot in source)
+            {
+                if (screenshot?.Content is not { Length: > 0 })
+                {
+                    throw new ArgumentException("Один из скриншотов пуст.");
+                }
+
+                var contentType = ScreenshotRules.ResolveContentType(
+                    screenshot.ContentType,
+                    screenshot.FileName);
+                if (contentType == null)
+                {
+                    throw new ArgumentException(
+                        "Поддерживаются только скриншоты PNG, JPEG, WEBP и GIF.");
+                }
+
+                if (!ScreenshotRules.HasValidImageSignature(screenshot.Content, contentType))
+                {
+                    throw new ArgumentException(
+                        "Выбранный файл не является корректным изображением.");
+                }
+
+                if (screenshot.Content.LongLength > maxBytes)
+                {
+                    throw new ArgumentException(
+                        $"Один скриншот не должен быть больше {FormatBytes(maxBytes)}.");
+                }
+
+                totalBytes += screenshot.Content.LongLength;
+                if (totalBytes > maxTotalBytes)
+                {
+                    throw new ArgumentException(
+                        $"Суммарный размер скриншотов не должен превышать {FormatBytes(maxTotalBytes)}.");
+                }
+
+                result.Add(new ScreenshotAttachment
+                {
+                    FileName = screenshot.FileName,
+                    ContentType = contentType,
+                    Content = screenshot.Content
+                });
+            }
+
+            return result;
+        }
+
+        private static string FormatBytes(long bytes)
+        {
+            const long kilobyte = 1024;
+            const long megabyte = kilobyte * 1024;
+
+            return bytes >= megabyte
+                ? $"{bytes / (double)megabyte:0.#} МБ"
+                : $"{Math.Max(1, bytes / kilobyte)} КБ";
         }
 
         private static bool IsError(LogRecord record) =>

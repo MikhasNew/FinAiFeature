@@ -139,10 +139,35 @@
                                 <MudChip T="string" Size="Size.Small">@item.Screen</MudChip>
                                 <MudChip T="string" Size="Size.Small">@item.PrivacyMode</MudChip>
 
-                                @if (item.DiagnosticsAttached)
+                                @if (item.Screenshots is { Count: > 0 })
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Photo">
+                                        @item.Screenshots.Count скриншот(ов)
+                                    </MudChip>
+                                }
+
+                                @if (item.DiagnosticsAttached || item.Screenshots is { Count: > 0 })
                                 {
                                     <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => ToggleAttachmentAsync(item))">
-                                        @(_openAttachmentId == item.Id ? "Скрыть снимок" : "Показать снимок")
+                                        @(_openAttachmentId == item.Id ? "Скрыть вложения" : "Показать вложения")
+                                    </MudButton>
+                                }
+                                <MudButton Size="Size.Small"
+                                           Variant="Variant.Outlined"
+                                           StartIcon="@Icons.Material.Filled.Share"
+                                           Disabled="_busy"
+                                           OnClick="@(() => ShareFeedbackAsync(item, includeScreenshots: false))">
+                                    Поделиться отзывом
+                                </MudButton>
+                                @if (item.Screenshots is { Count: > 0 })
+                                {
+                                    <MudButton Size="Size.Small"
+                                               Variant="Variant.Outlined"
+                                               Color="Color.Warning"
+                                               StartIcon="@Icons.Material.Filled.Photo"
+                                               Disabled="_busy"
+                                               OnClick="@(() => ShareFeedbackAsync(item, includeScreenshots: true))">
+                                        Со скриншотами
                                     </MudButton>
                                 }
                             </div>
@@ -160,6 +185,25 @@
                                 else
                                 {
                                     <MudText Typo="Typo.caption" Class="mt-2">Снимок недоступен.</MudText>
+                                }
+
+                                @if (_openScreenshots.Count > 0)
+                                {
+                                    <div class="d-flex gap-2 flex-wrap mt-2">
+                                        @foreach (var screenshot in _openScreenshots)
+                                        {
+                                            <div>
+                                                <img src="@screenshot.DataUrl"
+                                                     alt="@screenshot.FileName"
+                                                     style="max-width: 220px; max-height: 160px; border-radius: 8px; border: 1px solid var(--mud-palette-lines-default);" />
+                                                <MudText Typo="Typo.caption" Class="d-block">@screenshot.FileName</MudText>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                                else if (item.Screenshots is { Count: > 0 })
+                                {
+                                    <MudText Typo="Typo.caption" Class="mt-2">Скриншоты недоступны.</MudText>
                                 }
                             }
                         </MudPaper>
@@ -229,6 +273,7 @@
     private string? _openAttachmentId;
     private bool _attachmentLoading;
     private string? _attachmentText;
+    private List<(string FileName, string DataUrl)> _openScreenshots = new();
     private string? _lastExportPath;
 
     private IEnumerable<IGrouping<string, LogRecord>> ErrorGroups =>
@@ -315,6 +360,75 @@
         }
     }
 
+    private async Task ShareFeedbackAsync(FeedbackRecord record, bool includeScreenshots)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        var diagnosticSummary = record.DiagnosticsAttached
+            ? "К архиву добавится сохранённый диагностический снимок только этого отзыва."
+            : "Для этого отзыва диагностический снимок не сохранён.";
+        var screenshotSummary = includeScreenshots
+            ? $"Будут добавлены {record.Screenshots?.Count ?? 0} скриншот(ов). Они хранятся как есть и автоматически не редактируются."
+            : "Скриншоты не включаются.";
+        var exportPrivacyMode = DiagnosticsApi.Options.PrivacyMode == PrivacyMode.Strict
+            ? "строгий"
+            : "диагностический";
+        var privacySummary = DiagnosticsApi.Options.PrivacyMode == PrivacyMode.Strict
+            ? "Финансовые поля диагностического снимка будут скрыты."
+            : "В диагностическом снимке могут остаться суммы, MCC и данные банка.";
+        var preview = $"Будет подготовлен архив только выбранного отзыва. Ничего не отправляется автоматически.\n\n" +
+                      $"ID: {record.Id}\n" +
+                      $"Отзыв:\n{record.Message}\n\n" +
+                      (string.IsNullOrWhiteSpace(record.Expected) ? string.Empty : $"Ожидалось:\n{record.Expected}\n\n") +
+                      $"Версия: {record.AppVersion}; платформа: {record.Platform}.\n" +
+                      $"Профиль при сохранении: {record.PrivacyMode}; при экспорте: {exportPrivacyMode}.\n" +
+                      $"{diagnosticSummary}\n{privacySummary}\n{screenshotSummary}";
+
+        _busy = true;
+        try
+        {
+            var confirmed = await DialogService.ShowMessageBox(
+                "Подготовить архив одного отзыва?",
+                preview,
+                yesText: "Продолжить",
+                cancelText: "Отмена");
+            if (confirmed != true)
+            {
+                return;
+            }
+
+            if (string.Equals(Paths.Platform, "web", StringComparison.OrdinalIgnoreCase))
+            {
+                var id = Uri.EscapeDataString(record.Id);
+                var screenshots = includeScreenshots.ToString().ToLowerInvariant();
+                Navigation.NavigateTo(
+                    $"/api/diagnostics/feedback/{id}/export?includeScreenshots={screenshots}",
+                    forceLoad: true);
+                return;
+            }
+
+            var path = await DiagnosticsApi.ExportFeedbackAsync(
+                record.Id,
+                includeScreenshots);
+            await FileSharer.ShareAsync(path, "FinApp feedback report");
+            Snackbar.Add(
+                "Архив выбранного отзыва подготовлен. Выберите приложение для передачи или сохранения.",
+                Severity.Success);
+        }
+        catch (Exception exception)
+        {
+            DiagnosticsApi.LogError("DiagnosticsApi.FeedbackExportFailed", exception);
+            Snackbar.Add($"Не удалось подготовить отзыв: {exception.Message}", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
     private async Task CopyDigestAsync()
     {
         if (_busy)
@@ -360,6 +474,7 @@
             _lastExportPath = null;
             _openAttachmentId = null;
             _attachmentText = null;
+            _openScreenshots = new();
             await LoadAsync();
             Snackbar.Add("Диагностика очищена", Severity.Success);
         }
@@ -386,16 +501,35 @@
         {
             _openAttachmentId = null;
             _attachmentText = null;
+            _openScreenshots = new();
             return;
         }
 
         _openAttachmentId = record.Id;
         _attachmentLoading = true;
         _attachmentText = null;
+        _openScreenshots = new();
 
         try
         {
             _attachmentText = await DiagnosticsApi.GetFeedbackAttachmentAsync(record);
+
+            if (record.Screenshots is { Count: > 0 })
+            {
+                var screenshots = new List<(string FileName, string DataUrl)>();
+                foreach (var screenshot in record.Screenshots)
+                {
+                    var bytes = await DiagnosticsApi.GetFeedbackScreenshotAsync(record, screenshot);
+                    if (bytes is { Length: > 0 })
+                    {
+                        screenshots.Add((
+                            screenshot.FileName,
+                            BuildDataUrl(screenshot.ContentType, bytes)));
+                    }
+                }
+
+                _openScreenshots = screenshots;
+            }
         }
         catch (Exception exception)
         {
@@ -405,6 +539,12 @@
         {
             _attachmentLoading = false;
         }
+    }
+
+    private static string BuildDataUrl(string? contentType, byte[] content)
+    {
+        var resolved = ScreenshotRules.ResolveContentType(contentType, null) ?? "image/png";
+        return $"data:{resolved};base64,{Convert.ToBase64String(content)}";
     }
 
     private static string GroupTitle(IGrouping<string, LogRecord> group)

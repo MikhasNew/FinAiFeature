@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace EfcToXamarinAndroid.Core.Diagnostics
@@ -45,11 +46,15 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex KeyValueSecretRegex = new(
-            @"\b(password|passwd|pwd|secret|client_secret|clientsecret|token|access_token|refresh_token|id_token|authorization|api_key|apikey)\b\s*[=:]\s*[^\s,;&""']+",
+            @"\b(password|passwd|pwd|secret|client_secret|clientsecret|token|access_token|refresh_token|id_token|api_key|apikey)\b\s*[=:]\s*[^\s,;&""']+",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex BearerRegex = new(
             @"\bBearer\s+[A-Za-z0-9._\-]+",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex AuthorizationHeaderRegex = new(
+            @"\bAuthorization\b\s*[:=]\s*(?:Bearer\s+)?[^\s,;&""']+",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex EmailRegex = new(
@@ -60,8 +65,21 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             @"\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,7}\b",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+        private static readonly Regex IbanRegex = new(
+            @"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?\b",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        private static readonly Regex PhoneRegex = new(
+            @"(?<![\d+])\+?\d[\d\s\-()]{7,18}\d(?!\d)",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        private static readonly Regex IsoDatePrefixRegex = new(
+            @"^\d{4}-\d{2}-\d{2}",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
         private const int MaxDepth = 4;
         private const int MaxCollectionItems = 50;
+        private const int MaxJsonCollectionItems = 250;
 
         public Redactor(PrivacyMode privacyMode = PrivacyMode.Diagnostic)
         {
@@ -108,12 +126,86 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 return text;
             }
 
-            var result = OAuthQueryRegex.Replace(text, "$1" + Placeholder);
-            result = KeyValueSecretRegex.Replace(result, "$1=" + Placeholder);
+            var result = AuthorizationHeaderRegex.Replace(text, "Authorization: " + Placeholder);
+            result = OAuthQueryRegex.Replace(result, "$1" + Placeholder);
             result = BearerRegex.Replace(result, "Bearer " + Placeholder);
+            result = KeyValueSecretRegex.Replace(result, "$1=" + Placeholder);
             result = EmailRegex.Replace(result, Placeholder);
             result = CardRegex.Replace(result, Placeholder);
+            result = IbanRegex.Replace(result, Placeholder);
+            result = PhoneRegex.Replace(result, match =>
+            {
+                var value = match.Value;
+                var digits = value.Count(char.IsDigit);
+                if (digits < 10 || digits > 15 || IsoDatePrefixRegex.IsMatch(value))
+                {
+                    return value;
+                }
+
+                return Placeholder;
+            });
             return result;
+        }
+
+        public string RedactJson(string json)
+        {
+            using var document = JsonDocument.Parse(json);
+            var redacted = RedactJsonElement(document.RootElement, 0);
+            return JsonSerializer.Serialize(redacted, DiagnosticsJson.Indented);
+        }
+
+        /// <summary>Redacts a free-form context dictionary using the active privacy mode.</summary>
+        public Dictionary<string, object?>? RedactDictionary(IDictionary<string, object?>? source)
+        {
+            return source == null ? null : NormalizeDictionary(source, 0);
+        }
+
+        private object? RedactJsonElement(JsonElement element, int depth)
+        {
+            if (depth > MaxDepth)
+            {
+                return null;
+            }
+
+            switch (element.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    var result = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var property in element.EnumerateObject().Take(MaxCollectionItems))
+                    {
+                        if (IsSensitiveKey(property.Name) ||
+                            PrivacyMode == PrivacyMode.Strict && IsFinancialKey(property.Name))
+                        {
+                            result[property.Name] = Placeholder;
+                        }
+                        else
+                        {
+                            result[property.Name] = RedactJsonElement(property.Value, depth + 1);
+                        }
+                    }
+
+                    return result;
+                case JsonValueKind.Array:
+                    return element.EnumerateArray()
+                        .Take(MaxJsonCollectionItems)
+                        .Select(item => RedactJsonElement(item, depth + 1))
+                        .ToList();
+                case JsonValueKind.String:
+                    return RedactText(element.GetString());
+                case JsonValueKind.Number:
+                    if (element.TryGetInt64(out var integer))
+                    {
+                        return integer;
+                    }
+
+                    return element.TryGetDecimal(out var number) ? number : element.GetDouble();
+                case JsonValueKind.True:
+                    return true;
+                case JsonValueKind.False:
+                    return false;
+                default:
+                    return null;
+            }
         }
 
         private void Apply(ExceptionInfo info)

@@ -44,6 +44,9 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         /// <summary>Relative path to the attachment folder, when diagnostics were attached.</summary>
         public string? AttachmentPath { get; set; }
 
+        /// <summary>Screenshots stored next to the record, if the user attached any.</summary>
+        public List<FeedbackScreenshot>? Screenshots { get; set; }
+
         public Dictionary<string, object?>? Context { get; set; }
     }
 
@@ -63,6 +66,9 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         public string? Contact { get; set; }
 
         public bool AttachDiagnostics { get; set; } = true;
+
+        /// <summary>Optional screenshots selected in the feedback dialog.</summary>
+        public List<ScreenshotAttachment>? Screenshots { get; set; }
 
         public bool Consent { get; set; }
 
