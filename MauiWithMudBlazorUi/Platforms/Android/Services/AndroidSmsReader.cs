@@ -39,7 +39,7 @@ namespace MauiAppWithMudBlazor.Platforms.Android.Services
                         {
                             var address = c.GetString(c.GetColumnIndexOrThrow("address"));
                             if (addressFilter.Any(x =>
-                                string.Equals(x.SmsNumber, address, StringComparison.OrdinalIgnoreCase)))
+                                SmsSenderNormalizer.Matches(x.SmsNumber, address)))
                             {
                                 var sms = new Sms();
                                 sms.setId(c.GetString(c.GetColumnIndexOrThrow("_id")));

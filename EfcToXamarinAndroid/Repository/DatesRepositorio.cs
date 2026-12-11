@@ -27,7 +27,66 @@ namespace EfcToXamarinAndroid.Core.Repository
 
         private static readonly string dbFolder = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Personal);
         private static readonly string fileName = "Cats.db";
-        public static string DbFullPath => Path.Combine(dbFolder, fileName);
+
+        /// <summary>Test seam (I1): redirect all DB access to a temp file. Null in production.</summary>
+        public static string? DbPathOverride { get; set; }
+
+        public static string DbFullPath => DbPathOverride ?? Path.Combine(dbFolder, fileName);
+
+        /// <summary>Test seam (I1): reset in-memory static state between tests.</summary>
+        public static void ClearStaticDataForTests()
+        {
+            DataItems = new List<DataItem>();
+            NewDataItems = new List<DataItem>();
+            NewDataItemsCount = 0;
+            Payments.Clear(); Deposits.Clear(); Cashs.Clear(); Unreachable.Clear();
+        }
+
+        /// <summary>
+        /// Pure dedup core (W2-7, decision §5.3): exact-key duplicates
+        /// (minute + sum + card + normalized sender + type) against both the
+        /// persisted set AND the batch accumulator are dropped; fuzzy
+        /// collisions (minute + sum) are KEPT and flagged IsPotentialDuplicate.
+        /// </summary>
+        public static List<DataItem> DeduplicateBatch(List<DataItem> incoming, IReadOnlyList<DataItem> existing)
+        {
+            var accepted = new List<DataItem>();
+            if (incoming == null) return accepted;
+
+            bool SameSum(DataItem a, DataItem b) =>
+                Math.Abs(a.Sum) == Math.Abs(b.Sum) || a.OldSum == b.Sum || b.OldSum == a.Sum;
+
+            bool Exact(DataItem a, DataItem b) =>
+                a.HashId == b.HashId && SameSum(a, b) && a.Karta == b.Karta &&
+                a.OperacionTyp == b.OperacionTyp &&
+                Services.SmsSenderNormalizer.Matches(a.SmsAdress, b.SmsAdress);
+
+            bool Fuzzy(DataItem a, DataItem b) =>
+                a.HashId == b.HashId && SameSum(a, b);
+
+            foreach (var item in incoming)
+            {
+                var exact = existing.FirstOrDefault(x => Exact(x, item))
+                            ?? accepted.FirstOrDefault(x => Exact(x, item));
+                if (exact != null)
+                {
+                    bool hasMoreInfo = (item.Receipt != null && exact.Receipt == null) ||
+                                       (!string.IsNullOrEmpty(item.PendingQrCode) && string.IsNullOrEmpty(exact.PendingQrCode));
+                    if (!hasMoreInfo) continue; // exact duplicate: drop
+                    item.IsPotentialDuplicate = true;
+                    item.IsNewDataItem = true;
+                    accepted.Add(item);
+                    continue;
+                }
+
+                var fuzzy = existing.FirstOrDefault(x => Fuzzy(x, item))
+                            ?? accepted.FirstOrDefault(x => Fuzzy(x, item));
+                if (fuzzy != null) item.IsPotentialDuplicate = true;
+                item.IsNewDataItem = true;
+                accepted.Add(item);
+            }
+            return accepted;
+        }
 
         public static event EventHandler PaymentsChanged;
         public static event EventHandler DepositsChanged;
@@ -266,47 +325,7 @@ namespace EfcToXamarinAndroid.Core.Repository
             return true;
         }
         public static List<DataItem> GetNewDatas(List<DataItem> dataItems)
-        {
-            var newDataItems = new List<DataItem>();
-
-            foreach (var item in dataItems)
-            {
-                // Поиск существующего "кандидата" в дубликаты
-                DataItem? existing = null;
-                if (item.Date.Second == 0)
-                {
-                    existing = DataItems.FirstOrDefault(x => x.HashId == item.HashId && (x.Sum == item.Sum || x.OldSum == item.Sum));
-                }
-                else
-                {
-                    existing = DataItems.FirstOrDefault(x => x.Date == item.Date && (x.Sum == item.Sum || x.OldSum == item.Sum));
-                }
-
-                if (existing == null)
-                {
-                    // Совсем новая запись
-                    item.IsNewDataItem = true;
-                    newDataItems.Add(item);
-                }
-                else
-                {
-                    // Это потенциальный дубликат. 
-                    // Проверяем, несет ли новая запись больше информации (чеки/QR)
-                    bool hasMoreInfo = (item.Receipt != null && existing.Receipt == null) ||
-                                       (!string.IsNullOrEmpty(item.PendingQrCode) && string.IsNullOrEmpty(existing.PendingQrCode));
-
-                    if (hasMoreInfo)
-                    {
-                        // Разрешаем добавить, но помечаем как дубликат для ручного выбора
-                        item.IsPotentialDuplicate = true;
-                        newDataItems.Add(item);
-                    }
-                    // Если информации не больше, то просто игнорируем (уже есть в базе такая же или полнее)
-                }
-            }
-
-            return newDataItems;
-        }
+            => DeduplicateBatch(dataItems, DataItems);
         public static void ClearNewDatasRemuveAll()
         {
             NewDataItems.Clear();

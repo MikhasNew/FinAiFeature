@@ -28,7 +28,7 @@ public class SmsProcessingServiceTests
             SmsParseRegex = new SmsParseRegex
             {
                 OperacionTyp = "(?<=Type:)[A-Za-z]+",
-                Sum = @"(([0-9]{1,}.[0-9]{1,})(?= BYN | RUB ))",
+                Sum = @"(([0-9]{1,}.[0-9]{1,})(?= BYN\b| RUB\b))",
                 Karta = "Karta:([0-9]{4})",
                 Date = "(\\d\\d\\.\\d\\d\\.\\d\\d\\d\\d\\s\\d\\d:\\d\\d:\\d\\d)",
                 Descripton = "Description:([^\\n]+)",

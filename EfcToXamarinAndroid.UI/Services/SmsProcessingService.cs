@@ -19,6 +19,9 @@ public class SmsProcessingService : ISmsProcessingService
     private readonly AppConfiguration _appConfiguration;
     private readonly IAppLogger? _logger;
     private Func<Task>? _refreshDataCallback;
+    private readonly SemaphoreSlim _initGate = new(1, 1);
+    private bool _initialized;
+    private bool _listening;
 
     public SmsProcessingService(
         ISmsReader smsReader,
@@ -42,6 +45,23 @@ public class SmsProcessingService : ISmsProcessingService
         Action<EventHandler> onDataChangedSubscriber,
         Action<EventHandler<Sms>> onSmsReceivedSubscriber)
     {
+        // Idempotent (W2-6): repeated calls (e.g. page re-entry) must not
+        // stack subscriptions or repeat the initial scan.
+        await _initGate.WaitAsync();
+        try
+        {
+            if (_initialized)
+            {
+                _refreshDataCallback = refreshDataCallback;
+                return;
+            }
+            _initialized = true;
+        }
+        finally
+        {
+            _initGate.Release();
+        }
+
         _refreshDataCallback = refreshDataCallback;
         try
         {
@@ -51,15 +71,14 @@ public class SmsProcessingService : ISmsProcessingService
             // Запрашиваем разрешения уровня платформы
             var permissionsGranted = await CheckPermissionsAsync();
 
-            // Инициализация БД и загрузка данных
+            // Инициализация БД и загрузка данных — even when SMS permission is denied (W2-22)
             await DatesRepositorio.SetDatasFromDB();
 
             // Первичное сканирование SMS только после подтверждения разрешения
             if (permissionsGranted && _appConfiguration?.Banks != null)
             {
                 await ProcessSmsDataAsync();
-                // Запускаем прослушивание новых SMS
-                _smsReader.StartListening(_appConfiguration.Banks);
+                StartListeningIfNeeded();
             }
 
             await loadFinanceItemsCallback();
@@ -69,9 +88,17 @@ public class SmsProcessingService : ISmsProcessingService
         }
         catch (Exception ex)
         {
+            _initialized = false;
             System.Diagnostics.Debug.WriteLine($"InitializeAsync Error: {ex}");
             await _uiService.ShowToastAsync($"Ошибка при запуске: {ex.Message}");
         }
+    }
+
+    private void StartListeningIfNeeded()
+    {
+        if (_listening || _appConfiguration?.Banks == null) return;
+        _smsReader.StartListening(_appConfiguration.Banks);
+        _listening = true;
     }
 
     private async void _smsReader_SmsReceived(object? sender, Sms sms)
@@ -125,6 +152,10 @@ public class SmsProcessingService : ISmsProcessingService
             }
 
             await DatesRepositorio.SetDatasFromDB();
+
+            // Restart listening if it was stopped (e.g. by a stray Dispose) (W2-6).
+            StartListeningIfNeeded();
+
             if (_refreshDataCallback != null)
             {
                 await _refreshDataCallback();
@@ -165,6 +196,8 @@ public class SmsProcessingService : ISmsProcessingService
     {
         _smsReader.SmsReceived -= _smsReader_SmsReceived;
         _smsReader.StopListening();
+        _listening = false;
+        _initialized = false;
     }
 
     public void SubscribeToSmsReceived(EventHandler<Sms> handler)

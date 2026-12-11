@@ -250,6 +250,7 @@
 
     public void Dispose()
     {
-        VM.Dispose();
+        // W2-6: VM is shared (app-scoped); disposing it here killed SMS
+        // listening for the whole app. Only the dialog's own resources go here.
     }
 }

@@ -33,7 +33,7 @@ namespace EfcToXamarinAndroid.Core.Services
 		{
 			if (sms == null || string.IsNullOrEmpty(sms.Address))
 				return false;
-			return AddressFilter.Any(config => config.SmsNumber == sms.Address);
+			return AddressFilter.Any(config => SmsSenderNormalizer.Matches(config.SmsNumber, sms.Address));
 		}
 
 		protected void RaiseSmsReceived(Sms sms)

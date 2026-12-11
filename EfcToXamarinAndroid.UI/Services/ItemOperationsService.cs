@@ -159,7 +159,7 @@ public class ItemOperationsService : IItemOperationsService
     {
         var configurationManager = ConfigurationManager.ConfigManager;
         var bank = configurationManager.BankConfigurationFromJson.Banks.FirstOrDefault(x =>
-            string.Equals(x.SmsNumber, smsAddress, StringComparison.OrdinalIgnoreCase));
+            SmsSenderNormalizer.Matches(x.SmsNumber, smsAddress));
         if (bank == null)
             throw new InvalidOperationException($"Не найдена конфигурация SMS для отправителя {smsAddress}.");
 
