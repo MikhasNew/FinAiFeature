@@ -42,13 +42,16 @@ public class ImportExportService : IImportExportService
             var configuration = configManager.BankConfigurationFromJson;
 
             var dataItems = await _dataService.ParsePdfToDataItemsAsync(filePath, configuration.Banks);
-            await DatesRepositorio.AddDatas(dataItems);
+            var saved = await DatesRepositorio.AddDatas(dataItems);
             await refreshDataCallback();
 
             _logger?.LogInfo("Import.PdfCompleted", "PDF import completed",
-                new Dictionary<string, object?> { ["items"] = dataItems.Count });
+                new Dictionary<string, object?> { ["items"] = dataItems.Count, ["saved"] = saved });
 
-            await _uiService.ShowToastAsync($"Файл обработан. Найдено транзакций: {dataItems.Count}.");
+            // Honest reporting (W2-16): a failed save is not a success toast.
+            await _uiService.ShowToastAsync(saved
+                ? $"Файл обработан. Найдено транзакций: {dataItems.Count}."
+                : $"Файл прочитан ({dataItems.Count} транзакций), но сохранить в базу не удалось.");
         }
         catch (Exception ex)
         {
@@ -104,30 +107,31 @@ public class ImportExportService : IImportExportService
             var filePath = await _fileService.PickFileAsync("Выберите файл для импорта", [".xml"]);
             if (!string.IsNullOrEmpty(filePath))
             {
-                var dataItems = await _dataService.ParseXmlToDataItemsAsync(filePath);
-                if (dataItems != null && dataItems.Any())
+                // Full backup import (W2-13): items+receipts+obligations, Ids
+                // zeroed/remapped, honest imported/total counts.
+                var result = await BackupService.ImportAsync(DatesRepositorio.DbFullPath, filePath);
+                if (result.ItemsTotal > 0 || result.ObligationsImported > 0)
                 {
-                    var success = await DatesRepositorio.AddDatas(dataItems.ToList());
-                    if (success)
-                    {
-                        await refreshDataCallback();
-                        _logger?.LogInfo("Import.XmlCompleted", "XML import completed",
-                            new Dictionary<string, object?> { ["items"] = dataItems.Count });
-                        await _uiService.ShowToastAsync(formatMessageCallback(dataItems.Count, dataItems.Count));
-                    }
-                    else
-                    {
-                        _logger?.LogWarning("Import.XmlSaveFailed", "XML import could not be saved");
-                        await _uiService.ShowToastAsync("Ошибка: Не удалось сохранить данные в базу (БД заблокирована или ошибка записи).");
-                    }
+                    await DatesRepositorio.SetDatasFromDB();
+                    await refreshDataCallback();
+                    _logger?.LogInfo("Import.XmlCompleted", "XML import completed",
+                        new Dictionary<string, object?>
+                        {
+                            ["imported"] = result.ItemsImported, ["total"] = result.ItemsTotal,
+                            ["errors"] = result.Errors.Count
+                        });
+                    var message = formatMessageCallback(result.ItemsImported, result.ItemsTotal);
+                    if (result.Errors.Count > 0)
+                        message += $" Ошибок: {result.Errors.Count}.";
+                    await _uiService.ShowToastAsync(message);
                 }
-                else if (dataItems != null)
+                else if (result.Errors.Count > 0)
                 {
-                    await _uiService.ShowToastAsync("Файл прочитан, но записей не найдено (возможно, пустой или дубликаты).");
+                    await _uiService.ShowToastAsync("Ошибка: Не удалось прочитать файл (неверный формат).");
                 }
                 else
                 {
-                    await _uiService.ShowToastAsync("Ошибка: Не удалось парсить файл (неверный формат).");
+                    await _uiService.ShowToastAsync("Файл прочитан, но записей не найдено (возможно, пустой или дубликаты).");
                 }
             }
             else
@@ -184,10 +188,23 @@ public class ImportExportService : IImportExportService
                                     || ex is Microsoft.EntityFrameworkCore.DbUpdateException
                                     || ex.InnerException is Microsoft.Data.Sqlite.SqliteException)
             {
-                _logger?.LogError("Database.ClearFailed", ex, "Database clear failed; offering hard reset");
+                _logger?.LogError("Database.ClearFailed", ex, "Database clear failed");
+                // W2-15: busy ≠ malformed — only integrity_check may claim corruption.
+                var health = EfcToXamarinAndroid.Core.Infrastructure.DatabaseHealth.CheckIntegrity(DatesRepositorio.DbFullPath);
+                if (health == EfcToXamarinAndroid.Core.Infrastructure.DatabaseHealthStatus.Busy)
+                {
+                    await _uiService.ShowToastAsync("База данных сейчас занята (другая операция). Закройте приложение и повторите.");
+                    return;
+                }
+                if (health != EfcToXamarinAndroid.Core.Infrastructure.DatabaseHealthStatus.Malformed)
+                {
+                    await _uiService.ShowToastAsync("Не удалось очистить базу данных. Повторите попытку.");
+                    return;
+                }
+
                 var hardConfirmed = await _uiService.ShowConfirmationDialogAsync(
                     "Критическая ошибка БД",
-                    "База данных повреждена (malformed). Обычная очистка невозможна. Выполнить ПОЛНЫЙ сброс файла базы данных?");
+                    "Проверка целостности подтвердила повреждение базы данных (malformed). Обычная очистка невозможна. Выполнить ПОЛНЫЙ сброс файла базы данных? Файл будет переименован в .corrupt-* и сохранён.");
 
                 if (hardConfirmed)
                 {
@@ -196,7 +213,7 @@ public class ImportExportService : IImportExportService
                         ? "Database file was hard-reset"
                         : "Database hard reset failed");
                     await _uiService.ShowToastAsync(success
-                        ? "База данных удалена. Перезапустите приложение."
+                        ? "База данных сброшена (файл сохранён как .corrupt-*). Перезапустите приложение."
                         : "Ошибка удаления файла.");
                     await refreshDataCallback();
                 }

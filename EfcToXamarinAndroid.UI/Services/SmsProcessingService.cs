@@ -109,7 +109,13 @@ public class SmsProcessingService : ISmsProcessingService
             var dataItems = await _dataService.ParseSmsToDataItemsAsync(smsList, _appConfiguration.Banks);
             if (dataItems?.Any() == true)
             {
-                await DatesRepositorio.AddDatas(dataItems);
+                var added = await DatesRepositorio.AddDatas(dataItems);
+                if (!added)
+                {
+                    _logger?.LogWarning("Sms.AddFailed", "Failed to persist parsed SMS items");
+                    await _uiService.ShowToastAsync("Не удалось сохранить данные из SMS в базу.");
+                    return;
+                }
                 if (_refreshDataCallback != null)
                 {
                     await _refreshDataCallback();
@@ -148,7 +154,12 @@ public class SmsProcessingService : ISmsProcessingService
 
             if (dataItems?.Any() == true)
             {
-                await DatesRepositorio.AddDatas(dataItems);
+                var added = await DatesRepositorio.AddDatas(dataItems);
+                if (!added)
+                {
+                    _logger?.LogWarning("Sms.AddFailed", "Failed to persist parsed SMS items");
+                    await _uiService.ShowToastAsync("Не удалось сохранить данные из SMS в базу.");
+                }
             }
 
             await DatesRepositorio.SetDatasFromDB();

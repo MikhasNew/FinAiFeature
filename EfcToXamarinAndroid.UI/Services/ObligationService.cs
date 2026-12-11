@@ -7,14 +7,38 @@ namespace EfcToXamarinAndroid.UI.Services;
 public sealed class ObligationService
 {
     private readonly string _databasePath;
+    private readonly System.Threading.SemaphoreSlim _migrateGate = new(1, 1);
+    private bool _migrated;
 
     public ObligationService(string? databasePath = null)
     {
         _databasePath = databasePath ?? DatesRepositorio.DbFullPath;
     }
 
+    /// <summary>
+    /// First-touch migration (W2-17): as the first DB touch on a fresh or
+    /// legacy database, migrate/heal before querying — never a raw
+    /// "no such table" failure.
+    /// </summary>
+    private async Task EnsureMigratedAsync(CancellationToken cancellationToken = default)
+    {
+        if (_migrated) return;
+        await _migrateGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_migrated) return;
+            await EfcToXamarinAndroid.Core.Infrastructure.DatabaseMigrator.MigrateAsync(_databasePath);
+            _migrated = true;
+        }
+        finally
+        {
+            _migrateGate.Release();
+        }
+    }
+
     public async Task<List<DebtObligation>> GetAllAsync(CancellationToken cancellationToken = default)
     {
+        await EnsureMigratedAsync(cancellationToken);
         await using var db = new DataItemContext(_databasePath);
         return await db.DebtObligations
             .AsNoTracking()
@@ -28,6 +52,7 @@ public sealed class ObligationService
     public async Task<int> CreateAsync(DebtObligation obligation, CancellationToken cancellationToken = default)
     {
         ValidateObligation(obligation);
+        await EnsureMigratedAsync(cancellationToken);
 
         await using var db = new DataItemContext(_databasePath);
         if (obligation.RepaymentMethod != RepaymentMethod.Flexible)
@@ -48,6 +73,7 @@ public sealed class ObligationService
     public async Task UpdateAsync(DebtObligation edited, CancellationToken cancellationToken = default)
     {
         ValidateObligation(edited);
+        await EnsureMigratedAsync(cancellationToken);
 
         await using var db = new DataItemContext(_databasePath);
         var existing = await db.DebtObligations
@@ -110,6 +136,7 @@ public sealed class ObligationService
         if (decimal.Round(amount, 2) != amount || decimal.Round(extraPrincipal, 2) != extraPrincipal)
             throw new ArgumentException("Payments must use at most two decimal places.");
 
+        await EnsureMigratedAsync(cancellationToken);
         await using var db = new DataItemContext(_databasePath);
         var obligation = await db.DebtObligations
             .Include(x => x.Installments)

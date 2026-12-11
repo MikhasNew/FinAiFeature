@@ -31,8 +31,16 @@ namespace EfcToXamarinAndroid.Core.Services
 
         public async Task<bool> SaveDataItemsToXmlAsync(string filePath)
         {
-            var serializer = new SerializarionToXml();
-            return await Task.FromResult(serializer.SaveToFile(filePath) != null);
+            // Full backup incl. receipts + obligations via DTO graph (W2-13).
+            try
+            {
+                await BackupService.ExportAsync(Repository.DatesRepositorio.DbFullPath, filePath);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 }

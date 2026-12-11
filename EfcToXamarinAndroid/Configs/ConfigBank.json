@@ -267,7 +267,7 @@
     {
       "Name": "Belarusbank M-Banking (Email)",
       "IsActive": true,
-      "SenderEmail": "mikail.petrovik@gmail.com",
+      "SenderEmail": "receipts@example.by",
       "ParseRegex": {
         "ShopName": "Получатель платежа:\\s*(.+?)(?=,\\s*УНП)",
         "ShopInn": "УНП\\s*(\\d+)",

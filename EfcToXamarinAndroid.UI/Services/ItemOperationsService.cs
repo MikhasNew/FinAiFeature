@@ -114,7 +114,9 @@ public class ItemOperationsService : IItemOperationsService
             {
                 dataItem.Date = receipt.ReceiptDate;
             }
-            await DatesRepositorio.AddDatas(new List<DataItem> { dataItem });
+            var added = await DatesRepositorio.AddDatas(new List<DataItem> { dataItem });
+            if (!added)
+                throw new InvalidOperationException("Не удалось сохранить операцию в базу данных.");
 
             var addedItem = DatesRepositorio.DataItems
                 .OrderByDescending(x => x.Id)

@@ -15,7 +15,7 @@ namespace EfcToXamarinAndroid.Core.Parsers
         {
             try
             {
-                using (FileStream fs = new FileStream(filename, FileMode.OpenOrCreate))
+                using (FileStream fs = new FileStream(filename, FileMode.Create))
                 {
                     XmlSerializer xmlFormat = new XmlSerializer(typeof(DataItem[]));
                     xmlFormat.Serialize(fs, DatesRepositorio.DataItems.ToArray());

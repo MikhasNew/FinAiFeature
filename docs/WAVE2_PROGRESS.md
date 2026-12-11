@@ -20,6 +20,16 @@ Baseline @0bb6ed7: 161 passed, 1 skipped (tag test), 162 total.
 - W2-1/W2-10: ProcessedEmailStore fingerprints (UIDVALIDITY:UID), oldest-first selection, no Take(20). W2-8: EmailTextExtractor.StripHtml, PDF pages joined with \n, largest-total confidence rule. W2-9: per-message try/catch + LastFetchFailures partial reporting. W2-11: ReceiptMatcher (expense-only, closest-time, high-confidence-only auto-attach, ambiguous→NeedsReview, dateless→skip) + ReceiptProcessingResult. W2-12: QrFetchResult typed errors (Network/Http/Parse/Empty/ZeroTotal), HttpClient injection ctor, dialog zero-total not success, RetryReceiptMerger preservation, PendingQrClassifier dispatch (URL/FNS/hex), FnsQrParser no-seconds t= + fn/i/fp/n.
 - ServerCertificateValidationCallback removed from both IMAP sites (M15).
 - Note: DataItem still has no currency field (§5.5 deferred) — matcher cannot currency-check typed items; documented in ReceiptMatcher.
+- Commit: 5dad7dd (cluster C).
+
+## Cluster D — Data layer (W2-13..W2-17)
+- Status: DONE. Green: 243 passed / 1 skipped (+17). MAUI Debug + WebDebugger build OK.
+- W2-14: ConfigurationManager path ctor, atomic temp+File.Replace(+.bak), primary→.bak→embedded fallback chain, Lazy-poisoning removed (retrying lock), ResetToDefault preserves AppConfiguration identity. Shipped ConfigBank real-looking email replaced with placeholder.
+- W2-15: DatabaseHealth.CheckIntegrity (integrity_check; busy≠malformed), HardReset renames to .corrupt-<ts> (incl -journal), clear-dialog claims malformed only when integrity_check=Malsformed.
+- W2-16: DeleteItem bool+memory rollback, UpdateItemValue single-transaction (memory after commit), SaveReceiptAsync single-transaction bool, PDF import checks AddDatas, SMS ingestion checks results, honest counts. Optimistic delete UI rollback verified at service level (cluster G integration).
+- W2-13: BackupService DTO export/import (items+receipts+obligations, no cycles), Ids zeroed+remapped, chunked inserts, legacy DataItem[] XML accepted, FileMode.Create truncation fix.
+- W2-17: DatabaseMigrator single entry (column/index healing, per-effect history injection, HealsEnsureCreated), ObligationService first-touch migration, PDF header whitespace-normalization + template selection (real statement → 77 ops ✓).
+- Busy-lock integration test replaced by classification unit test (SQLite locks are process-scoped; in-process second connection cannot block) — noted limitation.
 
 ## Cluster A2 — unified MoneyParser (W2-2)
 - Status: DONE. Red: MoneyParserTests compile-fail (CS0103). Green: 189 passed / 1 skipped (+28).

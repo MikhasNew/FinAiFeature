@@ -95,12 +95,10 @@ namespace EfcToXamarinAndroid.Core.Repository
         public static async Task<bool> SetDatasFromDB()
         {
             // Убрали try-catch для проброса ошибок в ViewModel
+            // Single migration entry point with legacy healing (W2-17).
+            await Infrastructure.DatabaseMigrator.MigrateAsync(DbFullPath);
             using (var db = new DataItemContext(DbFullPath))
             {
-                // "Лечим" рассинхрон миграций
-                await EnsureMigrationHistory(db);
-
-                await db.Database.MigrateAsync();
 
                 if (DataItems.Count == 0)
                 {
@@ -269,7 +267,7 @@ namespace EfcToXamarinAndroid.Core.Repository
             {
                 using (var db = new DataItemContext(DbFullPath))
                 {
-                    await db.Database.MigrateAsync(); //We need to ensure the latest Migration was added. This is different than EnsureDatabaseCreated.
+                    await Infrastructure.DatabaseMigrator.MigrateAsync(DbFullPath);
                     if (newDataItems.Count > 0)
                     {
                         await db.Cats.AddRangeAsync(newDataItems);
@@ -290,23 +288,43 @@ namespace EfcToXamarinAndroid.Core.Repository
                 return false;
             }
         }
-        public static async Task DeleteItem(DataItem dataItem)
+        /// <summary>
+        /// Optimistic delete with rollback (W2-16): on DB failure the item is
+        /// restored to memory at its original position and false is returned.
+        /// </summary>
+        public static async Task<bool> DeleteItem(DataItem dataItem)
         {
-            DataItems.Remove(dataItem);
-            UpdateAutLists(DataItems);
+            var index = DataItems.IndexOf(dataItem);
+            if (index >= 0)
+            {
+                DataItems.RemoveAt(index);
+                UpdateAutLists(DataItems);
+            }
+
             try
             {
                 using (var db = new DataItemContext(DbFullPath))
                 {
-                    await db.Database.MigrateAsync(); //We need to ensure the latest Migration was added. This is different than EnsureDatabaseCreated.
-                    db.Entry(dataItem).State = EntityState.Deleted;
-                    await db.SaveChangesAsync();
-
+                    await Infrastructure.DatabaseMigrator.MigrateAsync(DbFullPath);
+                    var tracked = await db.Cats.SingleOrDefaultAsync(x => x.Id == dataItem.Id);
+                    if (tracked != null)
+                    {
+                        db.Cats.Remove(tracked);
+                        await db.SaveChangesAsync();
+                    }
                 }
+                return true;
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine(ex.ToString());
+                DiagnosticsRuntime.Current?.LogError("Db.DeleteFailed", ex, "Failed to delete item; memory rolled back");
+                if (index >= 0 && !DataItems.Contains(dataItem))
+                {
+                    DataItems.Insert(Math.Min(index, DataItems.Count), dataItem);
+                    UpdateAutLists(DataItems);
+                }
+                return false;
             }
         }
         public static async Task<bool> DeleteAllItems()
@@ -409,43 +427,69 @@ namespace EfcToXamarinAndroid.Core.Repository
                 UnreachableChanged?.Invoke(Payments, EventArgs.Empty);
             }
         }
-        public static async Task UpdateItemValue(int id, DataItem newValue)
+        /// <summary>
+        /// Single-transaction update (W2-16): parent change and split-child
+        /// insert persist together or not at all; memory is mutated only after
+        /// the DB save succeeds. Returns false (memory untouched) on failure.
+        /// </summary>
+        public static async Task<bool> UpdateItemValue(int id, DataItem newValue)
         {
             var item = DataItems.SingleOrDefault(x => x.Id == id);
-            if (item.Sum > newValue.Sum)
-            {
-                // !! исправить!!! item.Sum = item.Sum - newValue.Sum;   //!! Если данную ф-ю разместить до установки нового значения код работает не верно
-                // и переменной олд сум присваевается новое значение суммы, а не старое
+            if (item == null) return false;
 
-                item.SetNewValues(item);
-                item.Sum = item.Sum - newValue.Sum;
-                while (DatesRepositorio.DataItems.Any(x => x.Date == newValue.Date))
-                    newValue.Date = newValue.Date.Second == 59 ?
-                        newValue.Date.AddSeconds(-59) :
-                        newValue.Date.AddSeconds(1); //создаем потомка с различающимся временем в секундах
-                                                     //HashId потомка остается таким же как у родителя
-                                                     //при добавлении данных возможно повторное добовление родителя
-                newValue.ParentId = item.Id;
-                AddDatas(new List<DataItem> { newValue });
+            var isSplit = item.Sum > newValue.Sum;
+            DataItem? child = null;
+            if (isSplit)
+            {
+                child = newValue;
+                while (DataItems.Any(x => x.Date == child.Date))
+                    child.Date = child.Date.Second == 59
+                        ? child.Date.AddSeconds(-59)
+                        : child.Date.AddSeconds(1);
+                child.ParentId = item.Id;
             }
-            else
-                item?.SetNewValues(newValue);
+
             try
             {
-                using (var db = new DataItemContext(DbFullPath))
+                using var db = new DataItemContext(DbFullPath);
+                await Infrastructure.DatabaseMigrator.MigrateAsync(DbFullPath);
+                var result = await db.Cats.SingleOrDefaultAsync(x => x.Id == id);
+                if (result == null) return false;
+
+                if (isSplit)
                 {
-                    var result = db.Cats.SingleOrDefault(x => x.Id == id);
-                    if (result != null)
-                    {
-                        result.SetNewValues(item);
-                        await db.SaveChangesAsync();
-                    }
+                    result.SetNewValues(result);
+                    result.Sum = result.Sum - newValue.Sum;
+                    db.Cats.Add(child!);
                 }
-                UpdateItemsViews(new[] { item }.ToList());
+                else
+                {
+                    result.SetNewValues(newValue);
+                }
+
+                await db.SaveChangesAsync();
+
+                // Mirror to memory only after the transaction committed.
+                if (isSplit)
+                {
+                    item.SetNewValues(item);
+                    item.Sum = item.Sum - newValue.Sum;
+                    if (child != null && !DataItems.Contains(child))
+                        DataItems.Add(child);
+                }
+                else
+                {
+                    item.SetNewValues(newValue);
+                }
+
+                UpdateAutLists(DataItems);
+                return true;
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine(ex.ToString());
+                DiagnosticsRuntime.Current?.LogError("Db.UpdateFailed", ex, "Failed to update item; memory unchanged");
+                return false;
             }
         }
 
@@ -504,38 +548,43 @@ namespace EfcToXamarinAndroid.Core.Repository
             }
         }
 
-        public static async Task SaveReceiptAsync(Receipt receipt)
+        /// <summary>
+        /// Single-transaction receipt replace (W2-16): remove-old + add-new in
+        /// one SaveChanges; on failure the OLD receipt remains intact.
+        /// </summary>
+        public static async Task<bool> SaveReceiptAsync(Receipt receipt)
         {
             try
             {
                 using (var db = new DataItemContext(DbFullPath))
                 {
-                    // Check if receipt already exists for this DataItemId
+                    await Infrastructure.DatabaseMigrator.MigrateAsync(DbFullPath);
                     var existingReceipt = await db.Receipts
+                        .Include(r => r.Items)
                         .FirstOrDefaultAsync(r => r.DataItemId == receipt.DataItemId);
 
                     if (existingReceipt != null)
                     {
-                        // Optionally update or just skip. 
-                        // For now we assume we might want to update it if it was partial, 
-                        // but simple logic is: if exists, remove old and add new or just update fields.
-                        // Let's remove old one and add new to be safe with sub-items
+                        if (existingReceipt.Items != null)
+                            db.RemoveRange(existingReceipt.Items);
                         db.Receipts.Remove(existingReceipt);
-                        await db.SaveChangesAsync();
                     }
 
+                    receipt.Id = 0;
                     await db.Receipts.AddAsync(receipt);
                     await db.SaveChangesAsync();
                 }
 
                 DiagnosticsRuntime.Current?.LogInfo("Db.ReceiptSaved", "Receipt saved",
                     new Dictionary<string, object?> { ["dataItemId"] = receipt.DataItemId });
+                return true;
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"SaveReceiptAsync Error: {ex}");
                 DiagnosticsRuntime.Current?.LogError("Db.ReceiptSaveFailed", ex, "Failed to save receipt",
                     new Dictionary<string, object?> { ["dataItemId"] = receipt.DataItemId });
+                return false;
             }
         }
 
@@ -588,10 +637,16 @@ namespace EfcToXamarinAndroid.Core.Repository
                 // Without this, File.Delete() fails with "file in use" even after Dispose().
                 Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
 
-                foreach (var path in new[] { DbFullPath, DbFullPath + "-wal", DbFullPath + "-shm" })
+                // W2-15: rename to a recoverable .corrupt-<ts> sibling instead
+                // of deleting — the old file may still be salvageable.
+                var stamp = DateTime.Now.ToString("yyyyMMddHHmmss");
+                foreach (var path in new[] { DbFullPath, DbFullPath + "-wal", DbFullPath + "-shm", DbFullPath + "-journal" })
                 {
                     if (File.Exists(path))
-                        File.Delete(path);
+                    {
+                        var suffix = path.Substring(DbFullPath.Length);
+                        File.Move(path, $"{DbFullPath}.corrupt-{stamp}{suffix}");
+                    }
                 }
                 
                 DataItems.Clear();
