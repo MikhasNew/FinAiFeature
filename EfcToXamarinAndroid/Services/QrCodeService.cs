@@ -451,7 +451,7 @@ namespace EfcToXamarinAndroid.Core.Services
                 strValue = strValue.Replace(decimalSeparator, ".");
             }
 
-            if (decimal.TryParse(strValue, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal result))
+            if (MoneyParser.TryParse(strValue, out decimal result))
             {
                 return result;
             }

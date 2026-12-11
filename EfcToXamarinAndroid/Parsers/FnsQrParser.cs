@@ -40,13 +40,10 @@ namespace EfcToXamarinAndroid.Core.Parsers
             }
 
             // Parse Sum: s=123.45
-            var sumMatch = Regex.Match(qrString, @"s=([\d\.]+)");
-            if (sumMatch.Success)
+            var sumMatch = Regex.Match(qrString, @"s=([\d.,]+)");
+            if (sumMatch.Success && MoneyParser.TryParse(sumMatch.Groups[1].Value, out var sum))
             {
-                if (decimal.TryParse(sumMatch.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal sum))
-                {
-                    data.Sum = sum;
-                }
+                data.Sum = sum;
             }
 
             return data;

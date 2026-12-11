@@ -70,11 +70,7 @@ namespace EfcToXamarinAndroid.Core.Parsers
 
             if (!string.IsNullOrEmpty(regex.TotalSum))
             {
-                // Support comma and dot
-                string val = GetRegexValue(content, regex.TotalSum).Replace(",", ".");
-                // Clean up any non-numeric chars if necessary, but TryParse covers most
-                // Regex usually extracts just the number, but let's be safe
-                receipt.TotalSum = decimal.TryParse(val, NumberStyles.Any, ci, out decimal sum) ? sum : 0;
+                receipt.TotalSum = MoneyParser.ParseOrZero(GetRegexValue(content, regex.TotalSum));
             }
 
             if (!string.IsNullOrEmpty(regex.Currency))
@@ -111,10 +107,10 @@ namespace EfcToXamarinAndroid.Core.Parsers
                         item.Quantity = double.TryParse(GetRegexValue(itemBlock, regex.ItemQuantity).Replace(",", "."), NumberStyles.Any, ci, out double q) ? q : 0;
 
                     if (!string.IsNullOrEmpty(regex.ItemPrice))
-                        item.Price = decimal.TryParse(GetRegexValue(itemBlock, regex.ItemPrice).Replace(",", "."), NumberStyles.Any, ci, out decimal p) ? p : 0;
+                        item.Price = MoneyParser.ParseOrZero(GetRegexValue(itemBlock, regex.ItemPrice));
 
                     if (!string.IsNullOrEmpty(regex.ItemSum))
-                        item.Sum = decimal.TryParse(GetRegexValue(itemBlock, regex.ItemSum).Replace(",", "."), NumberStyles.Any, ci, out decimal s) ? s : 0;
+                        item.Sum = MoneyParser.ParseOrZero(GetRegexValue(itemBlock, regex.ItemSum));
 
                     if (!string.IsNullOrEmpty(regex.ItemCode))
                         item.Code = GetRegexValue(itemBlock, regex.ItemCode);

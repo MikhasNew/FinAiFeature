@@ -67,7 +67,7 @@ namespace EfcToXamarinAndroid.Core.Parsers
                             dataItem.Sum = TryParseSum(msg ?? string.Empty, belarusbankSmsRegex.Sum, out var tempSum)
                                 ? tempSum
                                 : default;
-                            dataItem.Balance = decimal.TryParse(new Regex(belarusbankSmsRegex.Balance).Match(msg).Value, NumberStyles.Any, ci, out decimal tempBalance) ? tempBalance : default;
+                            dataItem.Balance = MoneyParser.TryParse(new Regex(belarusbankSmsRegex.Balance).Match(msg).Value, out var tempBalance) ? tempBalance : default;
                             dataItem.Karta = int.TryParse(new Regex(belarusbankSmsRegex.Karta).Match(msg).Value, NumberStyles.Any, ci, out int tempKarta) ? tempKarta : default;
                             dataItem.MCC = int.TryParse(new Regex(belarusbankSmsRegex.Mcc).Match(msg).Value, NumberStyles.Any, ci, out int tempMcc) ? tempMcc : default;
                             dataItem.Descripton = new Regex(belarusbankSmsRegex.Descripton).Match(msg).Value.Trim().ToUpper();
@@ -129,39 +129,6 @@ namespace EfcToXamarinAndroid.Core.Parsers
         }
 
         private static bool TryParseAmount(string value, out decimal sum)
-        {
-            var normalized = new StringBuilder(value.Length);
-            foreach (var character in value)
-            {
-                if (!char.IsWhiteSpace(character) && character != '\u00A0' && character != '\u202F')
-                {
-                    normalized.Append(character);
-                }
-            }
-
-            var amount = normalized.ToString();
-            var lastDot = amount.LastIndexOf('.');
-            var lastComma = amount.LastIndexOf(',');
-            var decimalSeparator = Math.Max(lastDot, lastComma);
-
-            if (lastDot >= 0 && lastComma >= 0)
-            {
-                var groupingSeparator = lastDot > lastComma ? ',' : '.';
-                amount = amount.Replace(groupingSeparator.ToString(), string.Empty);
-                decimalSeparator = amount.LastIndexOf(lastDot > lastComma ? '.' : ',');
-            }
-            else if (decimalSeparator >= 0 && amount.Length - decimalSeparator - 1 == 3)
-            {
-                amount = amount.Replace(amount[decimalSeparator].ToString(), string.Empty);
-                decimalSeparator = -1;
-            }
-
-            if (decimalSeparator >= 0)
-            {
-                amount = amount.Remove(decimalSeparator, 1).Insert(decimalSeparator, ".");
-            }
-
-            return decimal.TryParse(amount, NumberStyles.Float, CultureInfo.InvariantCulture, out sum);
-        }
+            => MoneyParser.TryParse(value, out sum);
     }
 }
