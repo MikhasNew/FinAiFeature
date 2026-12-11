@@ -1,9 +1,10 @@
 using System;
 using EfcToXamarinAndroid.Core; // для доступа к enum OperacionTyps здесь
+using EfcToXamarinAndroid.Core.Services;
 
 namespace EfcToXamarinAndroid.UI.Components.Models
 {
-    public class FinanceItem
+    public class FinanceItem : IRetryMergeTarget
     {
         // ==========================================
         // Данные модели (Raw Data)

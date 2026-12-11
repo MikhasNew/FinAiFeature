@@ -130,7 +130,13 @@
                 // 1. Попытка получить чек через конфигурируемый сервис
                 // Используем дату из Item как подсказку, если в QR её нет
                 var receipt = await QrCodeService.GetReceiptByQrCodeAsync(qrCode, _editItem.Date);
-                if (receipt != null)
+                if (receipt != null && receipt.TotalSum == 0 && (receipt.Items == null || receipt.Items.Count == 0))
+                {
+                    // Zero-total is NOT a successful load (W2-12): keep for retry.
+                    Snackbar.Add("Чек получен, но сумма не определена — код сохранён для повтора.", Severity.Warning);
+                    _pendingQrCode = qrCode;
+                }
+                else if (receipt != null)
                 {
                     _receipt = receipt;
                     _pendingQrCode = null;
@@ -164,7 +170,12 @@
                             // Этот метод внутри тоже вызывает GetReceiptByQrCodeAsync, но может быть полезен
                             // если логика парсинга строки в сервисе отличается от FnsQrParser
                             receipt = await QrCodeService.GetReceiptByTransactionCodeAsync(dateToUse, data.TransactionCode);
-                            if (receipt != null)
+                            if (receipt != null && receipt.TotalSum == 0 && (receipt.Items == null || receipt.Items.Count == 0))
+                            {
+                                Snackbar.Add("Чек получен, но сумма не определена — код сохранён для повтора.", Severity.Warning);
+                                _pendingQrCode = qrCode;
+                            }
+                            else if (receipt != null)
                             {
                                 _receipt = receipt;
                                 _pendingQrCode = null;

@@ -206,18 +206,41 @@ public class ItemOperationsService : IItemOperationsService
 
         try
         {
-            var data = FnsQrParser.Parse(item.PendingQrCode);
-            if (string.IsNullOrEmpty(data.TransactionCode)) return false;
-
-            var dateToUse = data.Date ?? item.Date;
-            var receipt = await _qrCodeService.GetReceiptByTransactionCodeAsync(dateToUse, data.TransactionCode);
-            if (receipt != null)
+            // Dispatch by payload kind (W2-12): URL → URL fetch, FNS → fn-mapped
+            // transaction lookup, hex [legacy] → transaction-code lookup.
+            var code = item.PendingQrCode;
+            Receipt? receipt;
+            switch (PendingQrClassifier.Classify(code))
             {
-                item.Sum = receipt.TotalSum;
-                item.Description = receipt.Subject;
-                item.PendingQrCode = null;
+                case PendingQrKind.Url:
+                    receipt = await _qrCodeService.GetReceiptByUrlAsync(code);
+                    break;
+                case PendingQrKind.Fns:
+                {
+                    var fns = FnsQrParser.Parse(code);
+                    var txCode = fns.TransactionCode ?? fns.Fn;
+                    if (string.IsNullOrEmpty(txCode)) return false;
+                    receipt = await _qrCodeService.GetReceiptByTransactionCodeAsync(fns.Date ?? item.Date, txCode!);
+                    break;
+                }
+                case PendingQrKind.Hex:
+                {
+                    var hex = FnsQrParser.Parse(code);
+                    if (string.IsNullOrEmpty(hex.TransactionCode)) return false;
+                    receipt = await _qrCodeService.GetReceiptByTransactionCodeAsync(hex.Date ?? item.Date, hex.TransactionCode);
+                    break;
+                }
+                default:
+                    return false;
+            }
+
+            if (receipt != null && receipt.TotalSum > 0)
+            {
+                // Preserve user-entered Description/Sum (W2-12).
+                RetryReceiptMerger.Apply(item, receipt);
 
                 await UpdateItemValueAsync(item.Id, item, receipt, null, refreshDataCallback);
+                item.PendingQrCode = null; // cleared only after the receipt is persisted
                 _logger?.LogInfo("Item.ReceiptRetried", "Receipt attached after retry",
                     new Dictionary<string, object?> { ["id"] = item.Id });
                 return true;

@@ -21,50 +21,88 @@ namespace EfcToXamarinAndroid.Core.Services
         private readonly IAppLogger? _logger;
 
         public QrCodeService(AppConfiguration configuration, ReceiptParser receiptParser, IAppLogger? logger = null)
+            : this(configuration, receiptParser, CreateDefaultHttpClient(), logger)
+        {
+        }
+
+        /// <summary>Test seam (I6): injectable HttpClient (fake handler in tests).</summary>
+        public QrCodeService(AppConfiguration configuration, ReceiptParser receiptParser, HttpClient httpClient, IAppLogger? logger = null)
         {
             _configuration = configuration;
             _receiptParser = receiptParser;
             _logger = logger;
-            _httpClient = new HttpClient();
-            _httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+            _httpClient = httpClient;
+            if (!_httpClient.DefaultRequestHeaders.Contains("User-Agent"))
+                _httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+        }
+
+        private static HttpClient CreateDefaultHttpClient()
+        {
+            var client = new HttpClient();
+            client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+            return client;
         }
 
         public async Task<Receipt?> GetReceiptByUrlAsync(string url)
+        {
+            var result = await GetReceiptByUrlDetailedAsync(url);
+            return result.Receipt;
+        }
+
+        /// <summary>URL fetch with typed errors (W2-12): network/HTTP/parse/empty/zero-total are distinct.</summary>
+        public async Task<QrFetchResult> GetReceiptByUrlDetailedAsync(string url)
         {
             _logger?.Breadcrumb("qr.url.fetch", new Dictionary<string, object?>
             {
                 ["host"] = Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed.Host : null
             });
 
+            HttpResponseMessage response;
             try
             {
-                var response = await _httpClient.GetStringAsync(url);
-                var content = response;
-
-                // Если ответ — HTML, извлекаем текст для regex-парсинга (iKassa и др.)
-                if (response.TrimStart().StartsWith("<", StringComparison.OrdinalIgnoreCase))
-                {
-                    try
-                    {
-                        var doc = new HtmlDocument();
-                        doc.LoadHtml(response);
-                        var body = doc.DocumentNode.SelectSingleNode("//body");
-                        content = body?.InnerText ?? doc.DocumentNode.InnerText ?? response;
-                    }
-                    catch
-                    {
-                        /* fallback: парсим сырой ответ */
-                    }
-                }
-
-                return await ParseRawReceiptDataAsync(content, url);
+                response = await _httpClient.GetAsync(url);
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"Error fetching receipt from URL {url}: {ex.Message}");
                 _logger?.LogWarning("QrCode.UrlFetchFailed", "Failed to fetch receipt from URL", ex);
-                return null;
+                return QrFetchResult.Fail(QrErrorKind.Network, ex.Message);
             }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger?.LogWarning("QrCode.UrlHttpError", "Receipt URL returned non-success status", null,
+                    new Dictionary<string, object?> { ["status"] = (int)response.StatusCode });
+                return QrFetchResult.Fail(QrErrorKind.Http, $"HTTP {(int)response.StatusCode}");
+            }
+
+            var body = await response.Content.ReadAsStringAsync();
+            if (string.IsNullOrWhiteSpace(body))
+                return QrFetchResult.Fail(QrErrorKind.Empty, "Empty response");
+
+            var content = body;
+            if (body.TrimStart().StartsWith("<", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var doc = new HtmlDocument();
+                    doc.LoadHtml(body);
+                    var node = doc.DocumentNode.SelectSingleNode("//body");
+                    content = node?.InnerText ?? doc.DocumentNode.InnerText ?? body;
+                }
+                catch
+                {
+                    /* fallback: parse raw response */
+                }
+            }
+
+            var receipt = await ParseRawReceiptDataAsync(content, url);
+            if (receipt == null)
+                return QrFetchResult.Fail(QrErrorKind.Parse, "Receipt parse failed");
+            if (receipt.TotalSum == 0 && (receipt.Items == null || receipt.Items.Count == 0))
+                return QrFetchResult.Fail(QrErrorKind.ZeroTotal, "Receipt has no total", receipt);
+
+            return QrFetchResult.Ok(receipt);
         }
 
         public async Task<Receipt?> ParseRawReceiptDataAsync(string rawData)
