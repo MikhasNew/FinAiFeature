@@ -284,6 +284,12 @@ namespace EfcToXamarinAndroid.MigrationsHelper.Migrations
                     b.Property<int>("DebtObligationId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<decimal>("ExtraPrincipal")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("TransactionId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<decimal>("InterestAmount")
                         .HasColumnType("TEXT");
 
@@ -378,8 +384,14 @@ namespace EfcToXamarinAndroid.MigrationsHelper.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("EfcToXamarinAndroid.Core.DataItem", "Transaction")
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("DebtInstallment");
                     b.Navigation("DebtObligation");
+                    b.Navigation("Transaction");
                 });
 
             modelBuilder.Entity("EfcToXamarinAndroid.Core.DataItem", b =>

@@ -23,6 +23,17 @@ public static class ObligationScheduleCalculator
         if (termMonths is < 1 or > 600)
             throw new ArgumentOutOfRangeException(nameof(termMonths), "Term must be between 1 and 600 months.");
 
+        // Extreme inputs (e.g. 6000% × 600 months) overflow decimal growth
+        // factors; surface them as validation errors, never raw OverflowException (W2-21).
+        try
+        {
+            _ = decimal.Round((1m + annualInterestRate / 1200m) * principal, 2);
+        }
+        catch (OverflowException)
+        {
+            throw new ArgumentException("Schedule inputs are too extreme to calculate.", nameof(annualInterestRate));
+        }
+
         var monthlyRate = annualInterestRate / 1200m;
         var balance = Round(principal);
         var fixedPayment = method == RepaymentMethod.Annuity
@@ -72,8 +83,15 @@ public static class ObligationScheduleCalculator
         if (monthlyRate == 0)
             return Round(principal / termMonths);
 
-        var growth = (decimal)Math.Pow((double)(1 + monthlyRate), termMonths);
-        return Round(principal * monthlyRate * growth / (growth - 1));
+        try
+        {
+            var growth = (decimal)Math.Pow((double)(1 + monthlyRate), termMonths);
+            return Round(principal * monthlyRate * growth / (growth - 1));
+        }
+        catch (OverflowException)
+        {
+            throw new ArgumentException("Schedule inputs are too extreme to calculate.", nameof(monthlyRate));
+        }
     }
 
     private static decimal Round(decimal amount) =>

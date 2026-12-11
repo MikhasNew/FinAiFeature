@@ -65,6 +65,12 @@ namespace EfcToXamarinAndroid.Core
 
             modelBuilder.Entity<DebtPayment>()
                 .HasIndex(x => new { x.DebtObligationId, x.PaidAt });
+
+            modelBuilder.Entity<DebtPayment>()
+                .HasOne(x => x.Transaction)
+                .WithMany()
+                .HasForeignKey(x => x.TransactionId)
+                .OnDelete(DeleteBehavior.SetNull);
         }
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {

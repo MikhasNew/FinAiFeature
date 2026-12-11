@@ -41,3 +41,11 @@ Baseline @0bb6ed7: 161 passed, 1 skipped (tag test), 162 total.
 ## Cluster A2 — unified MoneyParser (W2-2)
 - Status: DONE. Red: MoneyParserTests compile-fail (CS0103). Green: 189 passed / 1 skipped (+28).
 - MoneyParser culture-independent; SMS/Receipt/PDF/FNS/QR parsers rewired; shipped ConfigBank Sum/Balance regexes made grouped-amount aware (plain `\d+` alternative kept).
+
+## Cluster F — Obligations (W2-21)
+- Status: DONE. Green: 271 passed / 0 skipped (+12). MAUI Debug build OK.
+- DebtPayment.TransactionId nullable FK (+ExtraPrincipal marker) with migration 20261212120000 (SQLite: column+index only, FK app-level for existing DBs); candidate suggestion SuggestTransactionsAsync (amount, ±3d, excludes linked) wired in Obligations UI.
+- Payment edit/delete/backdate: UpdatePaymentAsync/DeletePaymentAsync reverse installment splits; extra-principal recast payments rejected for amount-edit/delete. Date picker in payment form + inline payment edit/delete.
+- ObligationReminderCalculator extracted (Advance/Due/CatchUp incl. overdue + due-today-10:00); Android alarm service consumes plans.
+- Schedule overflow → ArgumentException validation. Earliest-due default installment. Archive/Complete lifecycle (Complete requires zero outstanding); settled flexible due block hidden.
+- Preceding commits: e21a333 (B), 5dad7dd (C), edbf387 (D), dc41dc7 (E).

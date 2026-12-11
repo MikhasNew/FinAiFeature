@@ -20,6 +20,13 @@ public class DebtPayment
     public decimal PrincipalAmount { get; set; }
     public decimal InterestAmount { get; set; }
 
+    /// <summary>Extra-principal portion applied with this payment (recast marker).</summary>
+    public decimal ExtraPrincipal { get; set; }
+
+    /// <summary>Optional link to the bank transaction that funded this payment (W2-21).</summary>
+    public int? TransactionId { get; set; }
+    public DataItem? Transaction { get; set; }
+
     [MaxLength(500)]
     public string? Note { get; set; }
 

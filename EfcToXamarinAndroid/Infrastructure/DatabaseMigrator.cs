@@ -145,6 +145,7 @@ namespace EfcToXamarinAndroid.Core.Infrastructure
             if (await TableExistsAsync(conn, "Receipts")) present.Add("20260113183533_AddReceiptsTable");
             if (await ColumnExistsAsync(conn, "Cats", "PendingQrCode")) present.Add("20260114191500_AddPendingQrCode");
             if (await TableExistsAsync(conn, "DebtObligations")) present.Add("20261122222000_AddDebtObligations");
+            if (await ColumnExistsAsync(conn, "DebtPayments", "TransactionId")) present.Add("20261212120000_AddPaymentTransactionLink");
 
             foreach (var id in present)
             {

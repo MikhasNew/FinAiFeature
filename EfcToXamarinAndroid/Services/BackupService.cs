@@ -79,6 +79,8 @@ namespace EfcToXamarinAndroid.Core.Services
         public decimal InterestAmount { get; set; }
         public string? Note { get; set; }
         public int? InstallmentNumber { get; set; }
+        public decimal ExtraPrincipal { get; set; }
+        public int? TransactionId { get; set; }
     }
 
     public class BackupObligationDto
@@ -266,6 +268,8 @@ namespace EfcToXamarinAndroid.Core.Services
                                 Amount = pdto.Amount,
                                 PrincipalAmount = pdto.PrincipalAmount,
                                 InterestAmount = pdto.InterestAmount,
+                                ExtraPrincipal = pdto.ExtraPrincipal,
+                                TransactionId = pdto.TransactionId.HasValue && idMap.TryGetValue(pdto.TransactionId.Value, out var newTx) ? newTx : null,
                                 Note = pdto.Note,
                                 DebtInstallmentId = pdto.InstallmentNumber.HasValue && byNumber.TryGetValue(pdto.InstallmentNumber.Value, out var inst)
                                     ? inst.Id : null
@@ -453,6 +457,7 @@ namespace EfcToXamarinAndroid.Core.Services
             {
                 PaidAt = p.PaidAt, Amount = p.Amount, PrincipalAmount = p.PrincipalAmount,
                 InterestAmount = p.InterestAmount, Note = p.Note,
+                ExtraPrincipal = p.ExtraPrincipal, TransactionId = p.TransactionId,
                 InstallmentNumber = p.DebtInstallmentId.HasValue
                     ? o.Installments.FirstOrDefault(i => i.Id == p.DebtInstallmentId.Value)?.Number : null
             }).ToList()

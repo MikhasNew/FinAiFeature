@@ -30,19 +30,7 @@ public sealed class AndroidObligationReminderService : IObligationReminderServic
 
     private static bool HasUpcomingPayment(IEnumerable<DebtObligation> obligations) =>
         obligations.Any(obligation =>
-        {
-            if (obligation.IsArchived || obligation.OutstandingAmount <= 0)
-                return false;
-
-            var dueDate = obligation.RepaymentMethod == RepaymentMethod.Flexible
-                ? obligation.FlexibleDueDate
-                : obligation.Installments
-                    .Where(x => !x.IsPaid && x.DueDate.Date.AddHours(9) > DateTime.Now)
-                    .OrderBy(x => x.DueDate)
-                    .Select(x => (DateTime?)x.DueDate)
-                    .FirstOrDefault();
-            return dueDate.HasValue && dueDate.Value.Date.AddHours(9) > DateTime.Now;
-        });
+            EfcToXamarinAndroid.Core.Services.ObligationReminderCalculator.PlanFor(obligation, DateTime.Now).Count > 0);
 
     internal static void Schedule(Context context, IReadOnlyCollection<DebtObligation> obligations)
     {
@@ -74,24 +62,16 @@ public sealed class AndroidObligationReminderService : IObligationReminderServic
 
         foreach (var obligation in obligations.Where(x => !x.IsArchived && x.OutstandingAmount > 0))
         {
-            if (obligation.RepaymentMethod == RepaymentMethod.Flexible)
+            // Pure planning incl. overdue catch-up (W2-21); Android only schedules.
+            var plans = EfcToXamarinAndroid.Core.Services.ObligationReminderCalculator.PlanFor(obligation, DateTime.Now);
+            foreach (var plan in plans)
             {
-                if (obligation.FlexibleDueDate.HasValue)
-                    SchedulePair(applicationContext, alarmManager, obligation.FlexibleDueDate.Value,
-                        FlexibleNotificationId(obligation.Id, true),
-                        FlexibleNotificationId(obligation.Id, false), scheduledIds);
-                continue;
-            }
-
-            var installment = obligation.Installments
-                .Where(x => !x.IsPaid && x.DueDate.Date.AddHours(9) > DateTime.Now)
-                .OrderBy(x => x.DueDate)
-                .FirstOrDefault();
-            if (installment != null)
-            {
-                SchedulePair(applicationContext, alarmManager, installment.DueDate,
-                    InstallmentNotificationId(installment.Id, true),
-                    InstallmentNotificationId(installment.Id, false), scheduledIds);
+                var isAdvance = plan.Kind == EfcToXamarinAndroid.Core.Services.ObligationReminderKind.Advance;
+                var notificationId = plan.IsFlexible
+                    ? FlexibleNotificationId(obligation.Id, isAdvance)
+                    : InstallmentNotificationId(plan.InstallmentId ?? 0, isAdvance);
+                var trigger = plan.IsOverdueCatchUp ? DateTime.Now.AddMinutes(1) : plan.TriggerAt;
+                ScheduleOne(applicationContext, alarmManager, trigger, notificationId, !isAdvance, scheduledIds);
             }
         }
 

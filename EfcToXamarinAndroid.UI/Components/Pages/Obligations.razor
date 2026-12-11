@@ -119,7 +119,7 @@
                                 @Money(next.RemainingAmount, obligation.Currency) · @next.DueDate.ToString("d")
                             </MudAlert>
                         }
-                        else if (obligation.RepaymentMethod == RepaymentMethod.Flexible && obligation.FlexibleDueDate.HasValue)
+                        else if (obligation.RepaymentMethod == RepaymentMethod.Flexible && obligation.FlexibleDueDate.HasValue && obligation.OutstandingPrincipal > 0)
                         {
                             <MudAlert Severity="@(IsOverdue(obligation, null) ? Severity.Error : Severity.Info)"
                                       Dense="true" Class="mb-3">
@@ -162,13 +162,74 @@
                                                          @bind-Value="_extraPrincipalAmounts[obligation.Id]" />
                                     </MudItem>
                                 }
+                                <MudItem xs="12" sm="4">
+                                    <MudDatePicker Label="Дата оплаты" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                                   @bind-Date="_paymentDates[obligation.Id]" />
+                                </MudItem>
+                                @if (_suggestions.TryGetValue(obligation.Id, out var suggestions) && suggestions.Count > 0)
+                                {
+                                    <MudItem xs="12">
+                                        <MudSelect T="int?" Label="Связать с транзакцией" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                                   @bind-Value="_selectedTransactionIds[obligation.Id]">
+                                            <MudSelectItem T="int?" Value="@((int?)null)">— не связывать —</MudSelectItem>
+                                            @foreach (var tx in suggestions)
+                                            {
+                                                <MudSelectItem T="int?" Value="@((int?)tx.Id)">@tx.Date.ToString("d") · @Money(tx.Sum, obligation.Currency) · @tx.Descripton</MudSelectItem>
+                                            }
+                                        </MudSelect>
+                                    </MudItem>
+                                }
                                 <MudItem xs="12" Class="d-flex justify-end">
+                                    <MudButton Color="Color.Default" Variant="Variant.Text"
+                                               OnClick="@(() => LoadSuggestionsAsync(obligation))">
+                                        Подобрать транзакцию
+                                    </MudButton>
                                     <MudButton Color="Color.Secondary" Variant="Variant.Outlined"
                                                OnClick="@(() => RecordPaymentAsync(obligation))">
                                         Записать оплату
                                     </MudButton>
                                 </MudItem>
                             </MudGrid>
+                        }
+
+                        @if (obligation.OutstandingAmount <= 0)
+                        {
+                            <MudItem xs="12" Class="d-flex justify-end mb-3">
+                                <MudButton Color="Color.Primary" Variant="Variant.Outlined"
+                                           OnClick="@(() => CompleteAsync(obligation))">
+                                    Завершить (в архив)
+                                </MudButton>
+                            </MudItem>
+                        }
+
+                        @if (obligation.Payments.Count > 0)
+                        {
+                            <MudExpansionPanels Elevation="0" Class="mb-3">
+                                <MudExpansionPanel Text="Платежи">
+                                    @foreach (var payment in obligation.Payments.OrderByDescending(x => x.PaidAt))
+                                    {
+                                        <div class="d-flex align-center gap-2 mb-1">
+                                            <MudText Typo="Typo.body2">@payment.PaidAt.ToString("d") · @Money(payment.Amount, obligation.Currency)</MudText>
+                                            <MudSpacer />
+                                            <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" aria-label="Изменить платёж"
+                                                           OnClick="@(() => ToggleEditPayment(payment.Id))" />
+                                            <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" aria-label="Удалить платёж"
+                                                           OnClick="@(() => DeletePaymentAsync(payment))" />
+                                        </div>
+                                        @if (_editingPaymentId == payment.Id)
+                                        {
+                                            <div class="d-flex align-center gap-2 mb-2">
+                                                <MudNumericField T="decimal" Label="Сумма" Min="0.01m" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                                                 @bind-Value="_editPaymentAmount" />
+                                                <MudDatePicker Label="Дата" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                                               @bind-Date="_editPaymentDate" />
+                                                <MudButton Color="Color.Primary" Variant="Variant.Outlined" Size="Size.Small"
+                                                           OnClick="@(() => SaveEditedPaymentAsync(payment))">Сохранить</MudButton>
+                                            </div>
+                                        }
+                                    }
+                                </MudExpansionPanel>
+                            </MudExpansionPanels>
                         }
 
                         @if (obligation.Installments.Count > 0)
@@ -213,6 +274,12 @@
     private readonly Dictionary<int, int?> _selectedInstallmentIds = new();
     private readonly Dictionary<int, decimal> _paymentAmounts = new();
     private readonly Dictionary<int, decimal> _extraPrincipalAmounts = new();
+    private readonly Dictionary<int, DateTime?> _paymentDates = new();
+    private readonly Dictionary<int, List<EfcToXamarinAndroid.Core.DataItem>> _suggestions = new();
+    private readonly Dictionary<int, int?> _selectedTransactionIds = new();
+    private int? _editingPaymentId;
+    private decimal _editPaymentAmount;
+    private DateTime? _editPaymentDate;
     private bool _loading = true;
 
     protected override async Task OnInitializedAsync() => await RefreshAsync();
@@ -231,10 +298,11 @@
                     .ToHashSet();
                 if (!_selectedInstallmentIds.TryGetValue(obligation.Id, out var selected) ||
                     !availableInstallmentIds.Contains(selected))
-                    _selectedInstallmentIds[obligation.Id] = availableInstallmentIds.FirstOrDefault();
+                    _selectedInstallmentIds[obligation.Id] = ObligationService.DefaultInstallmentId(obligation);
 
                 _paymentAmounts.TryAdd(obligation.Id, 0);
                 _extraPrincipalAmounts.TryAdd(obligation.Id, 0);
+                _paymentDates.TryAdd(obligation.Id, DateTime.Today);
             }
 
             await ReminderService.RescheduleAsync(_obligations);
@@ -311,11 +379,15 @@
         try
         {
             _selectedInstallmentIds.TryGetValue(obligation.Id, out var installmentId);
+            _selectedTransactionIds.TryGetValue(obligation.Id, out var transactionId);
+            _paymentDates.TryGetValue(obligation.Id, out var paidAt);
             await ObligationService.RecordPaymentAsync(
                 obligation.Id,
                 obligation.RepaymentMethod == RepaymentMethod.Flexible ? null : installmentId,
                 _paymentAmounts[obligation.Id],
-                obligation.RepaymentMethod == RepaymentMethod.Flexible ? 0 : _extraPrincipalAmounts[obligation.Id]);
+                obligation.RepaymentMethod == RepaymentMethod.Flexible ? 0 : _extraPrincipalAmounts[obligation.Id],
+                paidAt: paidAt ?? DateTime.Now,
+                transactionId: transactionId);
             Snackbar.Add("Оплата записана.", Severity.Success);
             _paymentAmounts[obligation.Id] = 0;
             _extraPrincipalAmounts[obligation.Id] = 0;
@@ -325,6 +397,76 @@
         catch (Exception ex)
         {
             Snackbar.Add($"Не удалось записать оплату: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task LoadSuggestionsAsync(DebtObligation obligation)
+    {
+        try
+        {
+            var amount = _paymentAmounts.TryGetValue(obligation.Id, out var a) ? a : 0;
+            var date = _paymentDates.TryGetValue(obligation.Id, out var d) && d.HasValue ? d.Value : DateTime.Today;
+            _suggestions[obligation.Id] = await ObligationService.SuggestTransactionsAsync(obligation.Id, amount, date);
+            if (_suggestions[obligation.Id].Count > 0)
+                _selectedTransactionIds[obligation.Id] = _suggestions[obligation.Id][0].Id;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось подобрать транзакции: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void ToggleEditPayment(int paymentId)
+    {
+        if (_editingPaymentId == paymentId) { _editingPaymentId = null; return; }
+        var payment = _obligations.SelectMany(o => o.Payments).FirstOrDefault(p => p.Id == paymentId);
+        if (payment == null) return;
+        _editingPaymentId = paymentId;
+        _editPaymentAmount = payment.Amount - payment.ExtraPrincipal;
+        _editPaymentDate = payment.PaidAt;
+    }
+
+    private async Task SaveEditedPaymentAsync(DebtPayment payment)
+    {
+        try
+        {
+            await ObligationService.UpdatePaymentAsync(payment.Id, _editPaymentAmount, _editPaymentDate);
+            Snackbar.Add("Платёж обновлён.", Severity.Success);
+            _editingPaymentId = null;
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось изменить платёж: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task DeletePaymentAsync(DebtPayment payment)
+    {
+        try
+        {
+            await ObligationService.DeletePaymentAsync(payment.Id);
+            Snackbar.Add("Платёж удалён.", Severity.Success);
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось удалить платёж: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task CompleteAsync(DebtObligation obligation)
+    {
+        try
+        {
+            await ObligationService.CompleteAsync(obligation.Id);
+            Snackbar.Add("Обязательство завершено и отправлено в архив.", Severity.Success);
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось завершить обязательство: {ex.Message}", Severity.Error);
         }
     }
 
