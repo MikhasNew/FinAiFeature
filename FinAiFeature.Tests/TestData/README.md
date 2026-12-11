@@ -13,6 +13,11 @@ Anonymization rules for real samples (mandatory, reviewed before commit):
 - amounts → re-scaled/rounded if the value itself could identify, separators kept.
 Raw samples are NEVER committed. No personal data in this folder, ever.
 
+Owner decision (2026-12-12): real-derived corpora (device SMS dump, bank
+statement, paper receipt) live LOCAL-ONLY outside the repo and are used to
+derive expectations during test writing; only the synthetic placeholders in
+this folder are committed.
+
 Formats (consumed by future tests, see docs/REGRESSION_TEST_PLAN.md §2):
 
 - `Money/amounts.tsv` — columns: `input<TAB>expectedDecimal` (invariant culture, `.` decimal).
