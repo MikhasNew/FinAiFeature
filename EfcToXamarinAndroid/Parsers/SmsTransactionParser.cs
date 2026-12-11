@@ -67,7 +67,7 @@ namespace EfcToXamarinAndroid.Core.Parsers
                             dataItem.Sum = TryParseSum(msg ?? string.Empty, belarusbankSmsRegex.Sum, out var tempSum)
                                 ? tempSum
                                 : default;
-                            dataItem.Balance = float.TryParse(new Regex(belarusbankSmsRegex.Balance).Match(msg).Value, NumberStyles.Any, ci, out float tempBalance) ? tempBalance : default;
+                            dataItem.Balance = decimal.TryParse(new Regex(belarusbankSmsRegex.Balance).Match(msg).Value, NumberStyles.Any, ci, out decimal tempBalance) ? tempBalance : default;
                             dataItem.Karta = int.TryParse(new Regex(belarusbankSmsRegex.Karta).Match(msg).Value, NumberStyles.Any, ci, out int tempKarta) ? tempKarta : default;
                             dataItem.MCC = int.TryParse(new Regex(belarusbankSmsRegex.Mcc).Match(msg).Value, NumberStyles.Any, ci, out int tempMcc) ? tempMcc : default;
                             dataItem.Descripton = new Regex(belarusbankSmsRegex.Descripton).Match(msg).Value.Trim().ToUpper();
@@ -92,7 +92,7 @@ namespace EfcToXamarinAndroid.Core.Parsers
             return data;
         }
 
-        private static bool TryParseSum(string message, string? configuredPattern, out float sum)
+        private static bool TryParseSum(string message, string? configuredPattern, out decimal sum)
         {
             if (!string.IsNullOrWhiteSpace(configuredPattern))
             {
@@ -128,7 +128,7 @@ namespace EfcToXamarinAndroid.Core.Parsers
             return false;
         }
 
-        private static bool TryParseAmount(string value, out float sum)
+        private static bool TryParseAmount(string value, out decimal sum)
         {
             var normalized = new StringBuilder(value.Length);
             foreach (var character in value)
@@ -161,7 +161,7 @@ namespace EfcToXamarinAndroid.Core.Parsers
                 amount = amount.Remove(decimalSeparator, 1).Insert(decimalSeparator, ".");
             }
 
-            return float.TryParse(amount, NumberStyles.Float, CultureInfo.InvariantCulture, out sum);
+            return decimal.TryParse(amount, NumberStyles.Float, CultureInfo.InvariantCulture, out sum);
         }
     }
 }

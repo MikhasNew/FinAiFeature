@@ -20,7 +20,7 @@ namespace EfcToXamarinAndroid.Core
         public string? Address { get; set; }
         public DateTime ReceiptDate { get; set; }
         public string? ReceiptDateString { get; set; }
-        public float TotalSum { get; set; }
+        public decimal TotalSum { get; set; }
         public string? Currency { get; set; } = "RUB";
         public string? RegNumber { get; set; }
         public string? CardNumber { get; set; }

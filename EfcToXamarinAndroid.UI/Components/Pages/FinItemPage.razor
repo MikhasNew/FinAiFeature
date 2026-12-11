@@ -29,7 +29,7 @@
                         <MudSelectItem Value="@i">@i</MudSelectItem>
                     }
                 </MudSelect>
-                <MudTextField Variant="Variant.Outlined" T="float" Label="Summa" @bind-Value="@Item.Sum" ReadOnly="!Editable" />
+                <MudTextField Variant="Variant.Outlined" T="decimal" Label="Summa" @bind-Value="@Item.Sum" ReadOnly="!Editable" />
                 <MudGrid>
                     <MudItem xs="6">
                         <MudDatePicker Variant="Variant.Outlined"

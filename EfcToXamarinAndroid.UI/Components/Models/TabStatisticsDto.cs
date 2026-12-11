@@ -10,9 +10,9 @@ namespace EfcToXamarinAndroid.UI.Components.Models
     public class TabStatisticsDto
     {
         // 1. Основные метрики
-        public double AverageCheck { get; set; }
-        public double MaxSum { get; set; }
-        public double MinSum { get; set; }
+        public decimal AverageCheck { get; set; }
+        public decimal MaxSum { get; set; }
+        public decimal MinSum { get; set; }
 
         // 2. График по дням (последние 7-30 дней или весь период)
         public double[] DailyChartData { get; set; } = Array.Empty<double>();
@@ -26,21 +26,21 @@ namespace EfcToXamarinAndroid.UI.Components.Models
 
         // Новые ключевые метрики для Слайда 1
         /// <summary>Чистый баланс за период (Доход - Расход)</summary>
-        public float NetFlow { get; set; }
+        public decimal NetFlow { get; set; }
 
         /// <summary>Средний расход в день за прошедшие дни месяца</summary>
-        public float AverageDailyExpense { get; set; }
+        public decimal AverageDailyExpense { get; set; }
 
         /// <summary>Расчетный ежедневный лимит трат (для выхода в ноль или достижения цели)</summary>
-        public float CalculatedDailyLimit { get; set; }
+        public decimal CalculatedDailyLimit { get; set; }
 
 
         // Метрики для Слайда 2: Сравнение с прошлым месяцем
-        public float LastMonthTotalExpense { get; set; }
-        public float LastMonthTotalIncome { get; set; }
+        public decimal LastMonthTotalExpense { get; set; }
+        public decimal LastMonthTotalIncome { get; set; }
 
         /// <summary>Процент изменения расходов (Тек. месяц vs Прошлый месяц)</summary>
-        public float ExpenseChangePercent
+        public decimal ExpenseChangePercent
         {
             get
             {
@@ -50,7 +50,7 @@ namespace EfcToXamarinAndroid.UI.Components.Models
         }
 
         /// <summary>Процент изменения доходов (Тек. месяц vs Прошлый месяц)</summary>
-        public float IncomeChangePercent
+        public decimal IncomeChangePercent
         {
             get
             {
@@ -59,8 +59,8 @@ namespace EfcToXamarinAndroid.UI.Components.Models
             }
         }
 
-        public float TotalIncome { get; set; }
-        public float TotalExpense { get; set; }
-        public float AverageExpenseCheck { get; set; }
+        public decimal TotalIncome { get; set; }
+        public decimal TotalExpense { get; set; }
+        public decimal AverageExpenseCheck { get; set; }
     }
 }

@@ -68,7 +68,7 @@ public interface IFilterService
         IEnumerable<FinanceItem> allItems,
         OperacionTyps type,
         out int filteredCount,
-        out float filteredSum);
+        out decimal filteredSum);
 
     #endregion
 

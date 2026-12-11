@@ -58,7 +58,7 @@ public abstract class MainViewModelTestBase
     protected static DataItem CreateTestDataItem(
         int id,
         DateTime date,
-        float sum,
+        decimal sum,
         OperacionTyps operationType,
         string? description = null,
         string? mccDescription = null,
@@ -68,7 +68,7 @@ public abstract class MainViewModelTestBase
         bool isPotentialDuplicate = false,
         double duplicateScore = 0,
         string? pendingQrCode = null,
-        float balance = 0)
+        decimal balance = 0)
     {
         return new DataItem
         {
@@ -94,7 +94,7 @@ public abstract class MainViewModelTestBase
     protected static FinanceItem CreateTestFinanceItem(
         int id,
         DateTime date,
-        float sum,
+        decimal sum,
         OperacionTyps operationType,
         string? description = null,
         string? mccDescription = null,
@@ -104,7 +104,7 @@ public abstract class MainViewModelTestBase
         bool isPotentialDuplicate = false,
         double duplicateScore = 0,
         string? pendingQrCode = null,
-        float balance = 0)
+        decimal balance = 0)
     {
         return new FinanceItem
         {

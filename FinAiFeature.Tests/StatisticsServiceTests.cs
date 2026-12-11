@@ -153,7 +153,7 @@ public class StatisticsServiceTests
         };
     }
 
-    private FinanceItem CreateItem(int id, OperacionTyps type, float sum, DateTime? date = null, string? desc = null, string? mcc = null)
+    private FinanceItem CreateItem(int id, OperacionTyps type, decimal sum, DateTime? date = null, string? desc = null, string? mcc = null)
     {
         return new FinanceItem
         {

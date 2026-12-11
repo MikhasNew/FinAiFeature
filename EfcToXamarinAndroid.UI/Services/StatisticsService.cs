@@ -36,16 +36,16 @@ public class StatisticsService : IStatisticsService
     public double MaxIncome { get; private set; }
     public double MaxExpense { get; private set; }
 
-    public float TotalIncome { get; private set; }
-    public float TotalExpense { get; private set; }
-    public Dictionary<string, float> ExpensesByCategory { get; private set; } = new();
+    public decimal TotalIncome { get; private set; }
+    public decimal TotalExpense { get; private set; }
+    public Dictionary<string, decimal> ExpensesByCategory { get; private set; } = new();
 
     public int TotalTransactionsCount { get; private set; }
     public int TotalIncomeCount { get; private set; }
     public int TotalExpenseCount { get; private set; }
 
     public int FiltredTransactionsCount { get; set; }
-    public float FiltredTransactionsSumm { get; set; }
+    public decimal FiltredTransactionsSumm { get; set; }
 
     #endregion
 
@@ -147,7 +147,7 @@ public class StatisticsService : IStatisticsService
             stats.MinSum = items.Min(x => x.Sum);
 
             // 2. Аномалии (Выбросы)
-            double threshold = stats.AverageCheck * 2.5;
+            decimal threshold = stats.AverageCheck * 2.5m;
             stats.Anomalies = items
                 .Where(x => x.Sum > threshold)
                 .OrderByDescending(x => x.Sum)
@@ -165,7 +165,7 @@ public class StatisticsService : IStatisticsService
                 {
                     Name = g.Key!,
                     Amount = g.Sum(x => x.Sum),
-                    Percentage = (g.Sum(x => x.Sum) / totalSum) * 100
+                    Percentage = (double)((g.Sum(x => x.Sum) / totalSum) * 100)
                 })
                 .OrderByDescending(x => x.Amount)
                 .Take(5)
@@ -208,11 +208,11 @@ public class StatisticsService : IStatisticsService
 
             var prevItems = baseQuery.Where(x => x.Date >= prevStart && x.Date < prevEnd).ToList();
 
-            stats.TotalIncome = (float)items.Where(i => i.OperationType == OperacionTyps.ZACHISLENIE).Sum(i => i.Sum);
-            stats.TotalExpense = (float)items.Where(i => i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(i => i.Sum);
+            stats.TotalIncome = (decimal)items.Where(i => i.OperationType == OperacionTyps.ZACHISLENIE).Sum(i => i.Sum);
+            stats.TotalExpense = (decimal)items.Where(i => i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(i => i.Sum);
 
-            stats.LastMonthTotalIncome = (float)prevItems.Where(i => i.OperationType == OperacionTyps.ZACHISLENIE).Sum(i => i.Sum);
-            stats.LastMonthTotalExpense = (float)prevItems.Where(i => i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(i => i.Sum);
+            stats.LastMonthTotalIncome = (decimal)prevItems.Where(i => i.OperationType == OperacionTyps.ZACHISLENIE).Sum(i => i.Sum);
+            stats.LastMonthTotalExpense = (decimal)prevItems.Where(i => i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(i => i.Sum);
         }
 
         CurrentStats = stats;
@@ -256,7 +256,7 @@ public class StatisticsService : IStatisticsService
         if (incomeItems.Any())
         {
             var maxInc = incomeItems.Max(x => x.Sum);
-            var significantIncomes = incomeItems.Where(x => x.Sum > maxInc * 0.2).ToList();
+            var significantIncomes = incomeItems.Where(x => x.Sum > maxInc * 0.2m).ToList();
 
             if (significantIncomes.Any())
             {
@@ -321,7 +321,7 @@ public class StatisticsService : IStatisticsService
 
         if (stats.CurrentBalance > 0)
         {
-            stats.RecommendedDailyBudget = stats.CurrentBalance / daysUntil;
+            stats.RecommendedDailyBudget = stats.CurrentBalance / (decimal)daysUntil;
         }
         else
         {
@@ -382,7 +382,7 @@ public class StatisticsService : IStatisticsService
             if (remainingDays < 1) remainingDays = 1;
 
             var balance = flowStats.NetFlow;
-            flowStats.CalculatedDailyLimit = balance > 0 ? (float)(balance / remainingDays) : 0;
+            flowStats.CalculatedDailyLimit = balance > 0 ? balance / (decimal)remainingDays : 0;
         }
 
         FlowStats = flowStats;
@@ -420,8 +420,8 @@ public class StatisticsService : IStatisticsService
                     labels.Add(current.ToString("yyyy"));
                     var yearEnd = current.AddYears(1).AddSeconds(-1);
                     var chunk = currentItems.Where(x => x.Date >= current && x.Date <= yearEnd).ToList();
-                    incomeData.Add(chunk.Where(i => i.OperationType == OperacionTyps.ZACHISLENIE).Sum(i => i.Sum));
-                    expenseData.Add(chunk.Where(i => i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(i => i.Sum));
+                    incomeData.Add((double)chunk.Where(i => i.OperationType == OperacionTyps.ZACHISLENIE).Sum(i => i.Sum));
+                    expenseData.Add((double)chunk.Where(i => i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(i => i.Sum));
                     current = current.AddYears(1);
                 }
             }
@@ -436,8 +436,8 @@ public class StatisticsService : IStatisticsService
                     labels.Add(current.ToString("MMM yy"));
                     var monthEnd = current.AddMonths(1).AddSeconds(-1);
                     var chunk = currentItems.Where(x => x.Date >= current && x.Date <= monthEnd).ToList();
-                    incomeData.Add(chunk.Where(i => i.OperationType == OperacionTyps.ZACHISLENIE).Sum(i => i.Sum));
-                    expenseData.Add(chunk.Where(i => i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(i => i.Sum));
+                    incomeData.Add((double)chunk.Where(i => i.OperationType == OperacionTyps.ZACHISLENIE).Sum(i => i.Sum));
+                    expenseData.Add((double)chunk.Where(i => i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(i => i.Sum));
                     current = current.AddMonths(1);
                 }
             }
@@ -451,8 +451,8 @@ public class StatisticsService : IStatisticsService
                     if (weekEnd > maxDate) weekEnd = maxDate;
                     labels.Add($"{current:dd.MM}");
                     var chunk = currentItems.Where(x => x.Date.Date >= current && x.Date.Date <= weekEnd).ToList();
-                    incomeData.Add(chunk.Where(i => i.OperationType == OperacionTyps.ZACHISLENIE).Sum(i => i.Sum));
-                    expenseData.Add(chunk.Where(i => i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(i => i.Sum));
+                    incomeData.Add((double)chunk.Where(i => i.OperationType == OperacionTyps.ZACHISLENIE).Sum(i => i.Sum));
+                    expenseData.Add((double)chunk.Where(i => i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(i => i.Sum));
                     current = current.AddDays(7);
                 }
             }
@@ -462,8 +462,8 @@ public class StatisticsService : IStatisticsService
                 for (DateTime date = minDate; date <= maxDate; date = date.AddDays(1))
                 {
                     labels.Add(date.ToString("dd.MM"));
-                    double income = currentItems.Where(i => i.Date.Date == date && i.OperationType == OperacionTyps.ZACHISLENIE).Sum(x => x.Sum);
-                    double expense = currentItems.Where(i => i.Date.Date == date && i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(x => x.Sum);
+                    double income = (double)currentItems.Where(i => i.Date.Date == date && i.OperationType == OperacionTyps.ZACHISLENIE).Sum(x => x.Sum);
+                    double expense = (double)currentItems.Where(i => i.Date.Date == date && i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(x => x.Sum);
                     incomeData.Add(income);
                     expenseData.Add(expense);
                 }
@@ -519,7 +519,7 @@ public class StatisticsService : IStatisticsService
                 {
                     Name = g.Key!,
                     Amount = g.Sum(x => x.Sum),
-                    Percentage = (g.Sum(x => x.Sum) / totalForCalc) * 100,
+                    Percentage = (double)((g.Sum(x => x.Sum) / totalForCalc) * 100),
                     IsExpense = !(g.Select(x => x.OperationType).FirstOrDefault() is OperacionTyps.ZACHISLENIE)
                 })
                 .OrderByDescending(x => x.Amount)

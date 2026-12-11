@@ -31,6 +31,6 @@ namespace EfcToXamarinAndroid.Core.Models
         /// <summary>
         /// Сумма по самой крупной категории.
         /// </summary>
-        public float MaxCategoryAmount => TopCategories.FirstOrDefault()?.Amount ?? 0f;
+        public decimal MaxCategoryAmount => TopCategories.FirstOrDefault()?.Amount ?? 0m;
     }
 }

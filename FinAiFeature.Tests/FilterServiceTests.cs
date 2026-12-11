@@ -62,7 +62,7 @@ public class FilterServiceTests
     {
         var items = CreateTestItems();
 
-        var result = _filterService.GetFilteredItems(items, OperacionTyps.None, out int count, out float sum);
+        var result = _filterService.GetFilteredItems(items, OperacionTyps.None, out int count, out decimal sum);
 
         // Все кроме UNREACHABLE
         result.Should().HaveCount(4);
@@ -74,7 +74,7 @@ public class FilterServiceTests
     {
         var items = CreateTestItems();
 
-        var result = _filterService.GetFilteredItems(items, OperacionTyps.OPLATA, out int count, out float sum);
+        var result = _filterService.GetFilteredItems(items, OperacionTyps.OPLATA, out int count, out decimal sum);
 
         result.Should().HaveCount(2); // Пятёрочка + Такси
         count.Should().Be(2);
@@ -227,7 +227,7 @@ public class FilterServiceTests
         };
     }
 
-    private FinanceItem CreateItem(int id, OperacionTyps type, float sum, DateTime? date = null, string? desc = null, string? mcc = null, bool isPotentialDuplicate = false)
+    private FinanceItem CreateItem(int id, OperacionTyps type, decimal sum, DateTime? date = null, string? desc = null, string? mcc = null, bool isPotentialDuplicate = false)
     {
         return new FinanceItem
         {

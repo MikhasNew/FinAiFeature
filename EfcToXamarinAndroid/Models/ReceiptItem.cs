@@ -16,8 +16,8 @@ namespace EfcToXamarinAndroid.Core
         public string? Name { get; set; }
         public double Quantity { get; set; }
         public string? Unit { get; set; } // шт, кг и т.д.
-        public float Price { get; set; }
-        public float Sum { get; set; }
+        public decimal Price { get; set; }
+        public decimal Sum { get; set; }
         public string? Code { get; set; }
     }
 }

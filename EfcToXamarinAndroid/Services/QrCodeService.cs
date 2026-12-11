@@ -300,7 +300,7 @@ namespace EfcToXamarinAndroid.Core.Services
                     var sumToken = json.SelectToken(paths.TotalSum);
                     if (sumToken != null)
                     {
-                        receipt.TotalSum = ParseFloatFromToken(sumToken, paths.DecimalSeparator);
+                        receipt.TotalSum = ParseDecimalFromToken(sumToken, paths.DecimalSeparator);
                     }
                 }
 
@@ -395,7 +395,7 @@ namespace EfcToXamarinAndroid.Core.Services
                                 var qtyToken = itemToken[paths.ItemQuantity];
                                 if (qtyToken != null)
                                 {
-                                    item.Quantity = (double)ParseFloatFromToken(qtyToken, paths.DecimalSeparator);
+                                    item.Quantity = (double)ParseDecimalFromToken(qtyToken, paths.DecimalSeparator);
                                 }
                             }
 
@@ -404,7 +404,7 @@ namespace EfcToXamarinAndroid.Core.Services
                                 var amtToken = itemToken[paths.ItemAmount];
                                 if (amtToken != null)
                                 {
-                                    item.Sum = ParseFloatFromToken(amtToken, paths.DecimalSeparator);
+                                    item.Sum = ParseDecimalFromToken(amtToken, paths.DecimalSeparator);
                                 }
                             }
 
@@ -413,12 +413,12 @@ namespace EfcToXamarinAndroid.Core.Services
                                 var priceToken = itemToken[paths.ItemPrice];
                                 if (priceToken != null)
                                 {
-                                    item.Price = ParseFloatFromToken(priceToken, paths.DecimalSeparator);
+                                    item.Price = ParseDecimalFromToken(priceToken, paths.DecimalSeparator);
                                 }
                             }
                             else if (item.Quantity > 0 && item.Sum > 0)
                             {
-                                item.Price = (float)(item.Sum / item.Quantity);
+                                item.Price = item.Quantity > 0 ? item.Sum / (decimal)item.Quantity : 0m;
                             }
 
                             receipt.Items.Add(item);
@@ -436,27 +436,27 @@ namespace EfcToXamarinAndroid.Core.Services
             }
         }
 
-        private float ParseFloatFromToken(JToken token, string? decimalSeparator)
+        private decimal ParseDecimalFromToken(JToken token, string? decimalSeparator)
         {
             if (token.Type == JTokenType.Float || token.Type == JTokenType.Integer)
             {
-                return token.ToObject<float>();
+                return token.ToObject<decimal>();
             }
 
             var strValue = token.ToString();
-            if (string.IsNullOrEmpty(strValue)) return 0f;
+            if (string.IsNullOrEmpty(strValue)) return 0m;
 
             if (!string.IsNullOrEmpty(decimalSeparator))
             {
                 strValue = strValue.Replace(decimalSeparator, ".");
             }
 
-            if (float.TryParse(strValue, NumberStyles.Any, CultureInfo.InvariantCulture, out float result))
+            if (decimal.TryParse(strValue, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal result))
             {
                 return result;
             }
 
-            return 0f;
+            return 0m;
         }
     }
 }

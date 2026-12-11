@@ -63,7 +63,7 @@ namespace EfcToXamarinAndroid.Core.Services
 
                         // Note: We fetch candidates from DB to ensure we check against persisted data
                         var candidates = await context.Cats
-                            .Where(x => Math.Abs(x.Sum - receiptSum) < 0.1)
+                            .Where(x => Math.Abs(x.Sum - receiptSum) < 0.1m)
                             .Where(x => x.Receipt == null)
                             .ToListAsync();
 

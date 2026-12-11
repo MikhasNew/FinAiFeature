@@ -75,8 +75,8 @@ namespace EfcToXamarinAndroid.Core.Parsers
                 if (DateParsingHelper.TryParseAnyDate(str[bc.NomrColumnOfDate], out DateTime dateValue))
                 {
                     var dataItem = new DataItem(operType, dateValue);
-                    dataItem.Sum = float.TryParse(str[bc.NomrColumnOfSum], NumberStyles.Any, ci, out float tempSum) ? tempSum : default;
-                    dataItem.Balance = float.TryParse(str[bc.NomrColumnOfBalance], NumberStyles.Any, ci, out float tempBalance) ? tempBalance : default;
+                    dataItem.Sum = decimal.TryParse(str[bc.NomrColumnOfSum], NumberStyles.Any, ci, out decimal tempSum) ? tempSum : default;
+                    dataItem.Balance = decimal.TryParse(str[bc.NomrColumnOfBalance], NumberStyles.Any, ci, out decimal tempBalance) ? tempBalance : default;
                     dataItem.Karta = int.TryParse(str[bc.NomrColumnOfKarta].Split(' ').Last(), NumberStyles.Any, ci, out int tempKarta) ? tempKarta : default;
                     
                     var deskr = str[bc.NomrColumnOfDescripton].Split('/')[0]?.ToUpper().Trim();

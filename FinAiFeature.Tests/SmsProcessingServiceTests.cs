@@ -20,7 +20,7 @@ public class SmsProcessingServiceTests
     [InlineData("2400.50 RUB", 2400.5f)]
     public async Task SmsTransactionParser_ShouldParseCurrencyAmountsWithThousandsSeparators(
         string amount,
-        float expectedSum)
+        decimal expectedSum)
     {
         var bank = new BankConfiguration
         {

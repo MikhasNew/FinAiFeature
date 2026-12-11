@@ -12,9 +12,9 @@ namespace EfcToXamarinAndroid.Core
         public int Id { get; set; }
         public long HashId { get;  set; }
         public OperacionTyps OperacionTyp { get;  set; }
-        public float Balance { get; set; }
-        public float Sum { get;  set; }
-        public float OldSum { get; set; }
+        public decimal Balance { get; set; }
+        public decimal Sum { get;  set; }
+        public decimal OldSum { get; set; }
         public int Karta { get; set; }
         public string? Title { get; set; }
         public string? Descripton { get; set; }

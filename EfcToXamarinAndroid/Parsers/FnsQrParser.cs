@@ -9,7 +9,7 @@ namespace EfcToXamarinAndroid.Core.Parsers
         public class FnsQrData
         {
             public DateTime? Date { get; set; }
-            public float? Sum { get; set; }
+            public decimal? Sum { get; set; }
             public string? TransactionCode { get; set; }
         }
 
@@ -43,7 +43,7 @@ namespace EfcToXamarinAndroid.Core.Parsers
             var sumMatch = Regex.Match(qrString, @"s=([\d\.]+)");
             if (sumMatch.Success)
             {
-                if (float.TryParse(sumMatch.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out float sum))
+                if (decimal.TryParse(sumMatch.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal sum))
                 {
                     data.Sum = sum;
                 }

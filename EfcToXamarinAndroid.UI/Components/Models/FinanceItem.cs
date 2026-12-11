@@ -11,7 +11,7 @@ namespace EfcToXamarinAndroid.UI.Components.Models
 
         // Внутренние backing fields для свойств, требующих сброса кешей UI
         private DateTime _date;
-        private float _sum;
+        private decimal _sum;
         private OperacionTyps _operationType;
         private string? _description;
         private string? _mccDescription;
@@ -35,12 +35,12 @@ namespace EfcToXamarinAndroid.UI.Components.Models
             }
         }
 
-        public float Sum
+        public decimal Sum
         {
             get => _sum;
             set
             {
-                if (Math.Abs(_sum - value) > 0.001f)
+                if (_sum != value)
                 {
                     _sum = value;
                     _formattedSum = null; // сброс кеша
@@ -93,7 +93,7 @@ namespace EfcToXamarinAndroid.UI.Components.Models
         public bool IsNewDataItem { get; set; }
         public bool IsPotentialDuplicate { get; set; }
         public double DuplicateScore { get; set; }
-        public float Balance { get; set; }
+        public decimal Balance { get; set; }
 
         /// <summary>
         /// QR-код чека, ожидающий повторной проверки
@@ -144,13 +144,13 @@ namespace EfcToXamarinAndroid.UI.Components.Models
 
             if (isExpense)
             {
-                float displaySum = _sum > 0 ? -_sum : _sum;
+                decimal displaySum = _sum > 0 ? -_sum : _sum;
                 _amountColor = "red";
                 _formattedSum = displaySum.ToString("F2"); // Оставляем только 2 знака
             }
             else
             {
-                float displaySum = _sum < 0 ? -_sum : _sum;
+                decimal displaySum = _sum < 0 ? -_sum : _sum;
                 _amountColor = "green";
                 _formattedSum = $"+{displaySum:F2}";
             }

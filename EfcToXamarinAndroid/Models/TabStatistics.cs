@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -9,12 +9,12 @@ namespace EfcToXamarinAndroid.Core.Models
     public class TabStatistics
     {
         public int Count { get; set; }
-        public float TotalSum { get; set; }
-        public float AvgSum { get; set; }
-        public float MaxSum { get; set; }
-        public float MinSum { get; set; }
+        public decimal TotalSum { get; set; }
+        public decimal AvgSum { get; set; }
+        public decimal MaxSum { get; set; }
+        public decimal MinSum { get; set; }
 
-        public Dictionary<string, float> TopCategories { get; set; } = [];
+        public Dictionary<string, decimal> TopCategories { get; set; } = [];
         public Dictionary<int, int> MccStats { get; set; } = [];
     }
 

@@ -11,13 +11,13 @@ namespace EfcToXamarinAndroid.Core.Models
     /// </summary>
     public class FlowStatisticsDto
     {
-        public float TotalIncome { get; set; }
-        public float TotalExpense { get; set; }
+        public decimal TotalIncome { get; set; }
+        public decimal TotalExpense { get; set; }
 
         /// <summary>
         /// Чистый баланс за период: Доход - Расход
         /// </summary>
-        public float NetFlow => TotalIncome - TotalExpense;
+        public decimal NetFlow => TotalIncome - TotalExpense;
 
         /// <summary>
         /// Текстовое представление периода (например: "01 дек - 31 дек")
@@ -27,7 +27,7 @@ namespace EfcToXamarinAndroid.Core.Models
         /// <summary>
         /// Сколько можно тратить в день до конца месяца (для текущего незавершенного месяца).
         /// </summary>
-        public float CalculatedDailyLimit { get; set; }
+        public decimal CalculatedDailyLimit { get; set; }
 
         /// <summary>
         /// Является ли текущий период прошедшим (для отключения логики DailyLimit).

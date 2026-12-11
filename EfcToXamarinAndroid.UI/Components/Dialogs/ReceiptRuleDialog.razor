@@ -397,7 +397,7 @@
         var dummyReceipt = new Receipt
         {
             ShopName = "Название Магазина",
-            TotalSum = 123.45f,
+            TotalSum = 123.45m,
             ReceiptDate = DateTime.Now,
             Currency = "BYN",
             CardNumber = "**** 1234",
@@ -405,7 +405,7 @@
             OrderNumber = "Check #12345",
             Items = new List<ReceiptItem>
             {
-                new ReceiptItem { Name = "Товар 1", Price = 10.00f, Quantity = 2, Sum = 20.00f }
+                new ReceiptItem { Name = "Товар 1", Price = 10.00m, Quantity = 2, Sum = 20.00m }
             }
         };
         var json = JsonConvert.SerializeObject(dummyReceipt, Formatting.Indented);
@@ -420,14 +420,14 @@
         var dummyReceipt = new Receipt
         {
             ShopName = "String value",
-            TotalSum = 0.00f,
+            TotalSum = 0.00m,
             ReceiptDate = DateTime.Now,
             Currency = "ISO Code",
             CardNumber = "String",
             RegNumber = "String",
             Items = new List<ReceiptItem>
             {
-                new ReceiptItem { Name = "String", Price = 0.00f, Quantity = 0, Sum = 0.00f }
+                new ReceiptItem { Name = "String", Price = 0.00m, Quantity = 0, Sum = 0.00m }
             }
         };
         var json = JsonConvert.SerializeObject(dummyReceipt, Formatting.Indented);

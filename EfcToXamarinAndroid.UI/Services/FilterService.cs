@@ -115,7 +115,7 @@ public class FilterService : IFilterService
         IEnumerable<FinanceItem> allItems,
         OperacionTyps type,
         out int filteredCount,
-        out float filteredSum)
+        out decimal filteredSum)
     {
         IEnumerable<FinanceItem> query = allItems;
 

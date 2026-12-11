@@ -27,16 +27,16 @@ public interface IStatisticsService
     double MaxIncome { get; }
     double MaxExpense { get; }
 
-    float TotalIncome { get; }
-    float TotalExpense { get; }
-    Dictionary<string, float> ExpensesByCategory { get; }
+    decimal TotalIncome { get; }
+    decimal TotalExpense { get; }
+    Dictionary<string, decimal> ExpensesByCategory { get; }
 
     int TotalTransactionsCount { get; }
     int TotalIncomeCount { get; }
     int TotalExpenseCount { get; }
 
     int FiltredTransactionsCount { get; set; }
-    float FiltredTransactionsSumm { get; set; }
+    decimal FiltredTransactionsSumm { get; set; }
 
     #endregion
 

@@ -68,14 +68,14 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         public double AvgExpense => _statisticsService.AvgExpense;
         public double MaxIncome => _statisticsService.MaxIncome;
         public double MaxExpense => _statisticsService.MaxExpense;
-        public float TotalIncome => _statisticsService.TotalIncome;
-        public float TotalExpense => _statisticsService.TotalExpense;
-        public Dictionary<string, float> ExpensesByCategory => _statisticsService.ExpensesByCategory;
+        public decimal TotalIncome => _statisticsService.TotalIncome;
+        public decimal TotalExpense => _statisticsService.TotalExpense;
+        public Dictionary<string, decimal> ExpensesByCategory => _statisticsService.ExpensesByCategory;
         public int TotalTransactionsCount => _statisticsService.TotalTransactionsCount;
         public int TotalIncomeCount => _statisticsService.TotalIncomeCount;
         public int TotalExpenseCount => _statisticsService.TotalExpenseCount;
         public int FiltredTransactionsCount { get => _statisticsService.FiltredTransactionsCount; set => _statisticsService.FiltredTransactionsCount = value; }
-        public float FiltredTransactionsSumm { get => _statisticsService.FiltredTransactionsSumm; set => _statisticsService.FiltredTransactionsSumm = value; }
+        public decimal FiltredTransactionsSumm { get => _statisticsService.FiltredTransactionsSumm; set => _statisticsService.FiltredTransactionsSumm = value; }
         #endregion
 
         #region Методы фильтров (делегирование)
@@ -220,7 +220,7 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         public IEnumerable<FinanceItem> GetFilteredItems(OperacionTyps type)
         {
             CurentType = type;
-            var result = _filterService.GetFilteredItems(AllItems, type, out int count, out float sum);
+            var result = _filterService.GetFilteredItems(AllItems, type, out int count, out decimal sum);
 
             FiltredTransactionsCount = count;
             FiltredTransactionsSumm = sum;
