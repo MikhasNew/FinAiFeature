@@ -218,27 +218,24 @@ public class MainViewModelTests : MainViewModelTestBase
             x.MccDescription.Should().Be("Продукты"));
     }
 
-    [Fact(Skip = "Пропущено: логика фильтрации по тегам требует более глубокого анализа. Тест будет восстановлен после рефакторинга.")]
+    [Fact]
     public void GetFilteredItems_WithTagFilter_ShouldReturnMatchingItems()
     {
-        // Arrange
+        // Arrange — tags live in Title (chips), matched by token equality (W2-19)
         var testItems = new List<FinanceItem>
         {
-            CreateTestFinanceItem(1, DateTime.Now, 500, OperacionTyps.OPLATA, "обед ресторан", "Еда"),
-            CreateTestFinanceItem(2, DateTime.Now, 1000, OperacionTyps.OPLATA, "такси работа", "Транспорт"),
-            CreateTestFinanceItem(3, DateTime.Now, 200, OperacionTyps.OPLATA, "ужин ресторан", "Еда")
+            CreateTestFinanceItem(1, DateTime.Now, 500, OperacionTyps.OPLATA, "обед", "Еда", title: "ресторан обед"),
+            CreateTestFinanceItem(2, DateTime.Now, 1000, OperacionTyps.OPLATA, "такси", "Транспорт", title: "такси работа"),
+            CreateTestFinanceItem(3, DateTime.Now, 200, OperacionTyps.OPLATA, "ужин", "Еда", title: "ресторан ужин")
         };
         SetViewModelAllItems(testItems);
 
-        // Примечание: логика фильтрации по тегам в MainViewModel ищет _activeTag в Title
-        // _activeTag устанавливается через SetAdvancedFilters как 6-й параметр
         _viewModel.SetAdvancedFilters(null, null, null, null, null, "ресторан");
 
         // Act
         var result = _viewModel.GetFilteredItems(OperacionTyps.None).ToList();
 
-        // Assert - проверяем, что фильтр работает (должно найти 2 элемента с "ресторан" в Title)
-        // Примечание: если логика в MainViewModel изменится, этот тест может потребовать корректировки
+        // Assert
         result.Should().HaveCount(2);
     }
 
@@ -298,10 +295,10 @@ public class MainViewModelTests : MainViewModelTestBase
         var baseDate = new DateTime(2026, 2, 10, 12, 0, 0);
         var testDataItems = new List<DataItem>
         {
-            CreateTestDataItem(1, baseDate, 1000, OperacionTyps.OPLATA, "Дубликат1", duplicateScore: 0.9, isPotentialDuplicate: true),
-            CreateTestDataItem(2, baseDate.AddMinutes(1), 1000, OperacionTyps.OPLATA, "Дубликат2", duplicateScore: 0.85, isPotentialDuplicate: true),
-            CreateTestDataItem(3, baseDate.AddMinutes(10), 500, OperacionTyps.OPLATA, "Дубликат3", duplicateScore: 0.5, isPotentialDuplicate: true),
-            CreateTestDataItem(4, baseDate.AddMinutes(11), 500, OperacionTyps.OPLATA, "Дубликат4", duplicateScore: 0.45, isPotentialDuplicate: true),
+            CreateTestDataItem(1, baseDate, 1000, OperacionTyps.OPLATA, "Дубликат", duplicateScore: 0.9, isPotentialDuplicate: true),
+            CreateTestDataItem(2, baseDate.AddMinutes(1), 1000, OperacionTyps.OPLATA, "Дубликат", duplicateScore: 0.85, isPotentialDuplicate: true),
+            CreateTestDataItem(3, baseDate.AddMinutes(10), 500, OperacionTyps.OPLATA, "Дубликат", duplicateScore: 0.5, isPotentialDuplicate: true),
+            CreateTestDataItem(4, baseDate.AddMinutes(11), 500, OperacionTyps.OPLATA, "Дубликат", duplicateScore: 0.45, isPotentialDuplicate: true),
             CreateTestDataItem(5, baseDate.AddHours(1), 2000, OperacionTyps.ZACHISLENIE, "Уникальная")
         };
         
@@ -336,10 +333,10 @@ public class MainViewModelTests : MainViewModelTestBase
         var baseDate = new DateTime(2026, 2, 10, 12, 0, 0);
         var testDataItems = new List<DataItem>
         {
-            CreateTestDataItem(1, baseDate, 1000, OperacionTyps.OPLATA, "Дубликат1", duplicateScore: 0.9, isPotentialDuplicate: true),
-            CreateTestDataItem(2, baseDate.AddMinutes(1), 1000, OperacionTyps.OPLATA, "Дубликат2", duplicateScore: 0.85, isPotentialDuplicate: true),
-            CreateTestDataItem(3, baseDate.AddMinutes(10), 500, OperacionTyps.OPLATA, "Дубликат3", duplicateScore: 0.5, isPotentialDuplicate: true),
-            CreateTestDataItem(4, baseDate.AddMinutes(11), 500, OperacionTyps.OPLATA, "Дубликат4", duplicateScore: 0.45, isPotentialDuplicate: true)
+            CreateTestDataItem(1, baseDate, 1000, OperacionTyps.OPLATA, "Дубликат", duplicateScore: 0.9, isPotentialDuplicate: true),
+            CreateTestDataItem(2, baseDate.AddMinutes(1), 1000, OperacionTyps.OPLATA, "Дубликат", duplicateScore: 0.85, isPotentialDuplicate: true),
+            CreateTestDataItem(3, baseDate.AddMinutes(10), 500, OperacionTyps.OPLATA, "Дубликат", duplicateScore: 0.5, isPotentialDuplicate: true),
+            CreateTestDataItem(4, baseDate.AddMinutes(11), 500, OperacionTyps.OPLATA, "Дубликат", duplicateScore: 0.45, isPotentialDuplicate: true)
         };
         
         InitializeRepositoryWithData(testDataItems);

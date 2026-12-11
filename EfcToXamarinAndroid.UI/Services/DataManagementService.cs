@@ -64,13 +64,14 @@ public class DataManagementService : IDataManagementService
         await Task.CompletedTask;
     }
 
-    public async Task DeleteTransactionsAsync(
+    public async Task<int> DeleteTransactionsAsync(
         IEnumerable<int> ids,
         Action updateFilteredCacheCallback,
         Action updateStatisticsCallback,
         Action onDataUpdated)
     {
         var idSet = ids.ToHashSet();
+        var removed = AllItems.Where(x => idSet.Contains(x.Id)).ToList();
 
         // 1. Optimistic local update
         AllItems = AllItems.Where(x => !idSet.Contains(x.Id)).ToList();
@@ -78,92 +79,61 @@ public class DataManagementService : IDataManagementService
         updateStatisticsCallback();
         onDataUpdated();
 
-        // 2. Background: delete from Repository/DB
+        // 2. Persist deletes; roll back UI entries whose DB delete failed (W2-20).
+        var deleted = 0;
+        var failed = new List<FinanceItem>();
         foreach (var id in idSet)
         {
             var dataItem = DatesRepositorio.DataItems.FirstOrDefault(x => x.Id == id);
-            if (dataItem != null)
+            if (dataItem == null)
             {
-                await DatesRepositorio.DeleteItem(dataItem);
+                deleted++;
+                continue;
+            }
+
+            if (await DatesRepositorio.DeleteItem(dataItem))
+                deleted++;
+            else
+            {
+                var ui = removed.FirstOrDefault(x => x.Id == id);
+                if (ui != null) failed.Add(ui);
             }
         }
+
+        if (failed.Count > 0)
+        {
+            AllItems = AllItems.Concat(failed).OrderByDescending(x => x.Date).ToList();
+            updateFilteredCacheCallback();
+            updateStatisticsCallback();
+            onDataUpdated();
+        }
+
+        return deleted;
     }
+
+    public List<DuplicateGroup> GetDuplicateGroupsPreview(DuplicateSeverity severity)
+        => DuplicateResolver.FindGroups(DatesRepositorio.DataItems, severity);
 
     public async Task<int> AutoResolveDuplicatesAsync(
         DuplicateSeverity severity,
         Func<IEnumerable<int>, Task> deleteTransactionsCallback,
         Action onDataUpdated)
     {
-        var duplicates = DatesRepositorio.DataItems
-            .Where(x => x.IsPotentialDuplicate)
-            .OrderBy(x => x.Date)
-            .ToList();
+        // Strict grouping via DuplicateResolver (W2-20); preview is available
+        // separately via GetDuplicateGroupsPreview for per-group confirm UI.
+        var groups = GetDuplicateGroupsPreview(severity);
+        var toDeleteIds = groups.SelectMany(g => g.DeleteIds).ToHashSet();
+        if (!toDeleteIds.Any()) return 0;
 
-        var toDeleteIds = new HashSet<int>();
-        var keepingIds = new HashSet<int>();
+        await deleteTransactionsCallback(toDeleteIds);
 
-        for (int i = 0; i < duplicates.Count; i++)
-        {
-            var current = duplicates[i];
+        // Report only what is actually gone from the repository (DB-verified).
+        var actuallyDeleted = toDeleteIds.Count(id => DatesRepositorio.DataItems.All(x => x.Id != id));
 
-            bool meetsSeverity = severity switch
-            {
-                DuplicateSeverity.RedOnly => current.DuplicateScore >= 0.8,
-                DuplicateSeverity.RedAndOrange => current.DuplicateScore >= 0.4,
-                _ => true
-            };
-
-            if (toDeleteIds.Contains(current.Id) || keepingIds.Contains(current.Id) || !meetsSeverity)
-                continue;
-
-            var currentGroup = new List<DataItem> { current };
-
-            for (int j = i + 1; j < duplicates.Count; j++)
-            {
-                var next = duplicates[j];
-
-                if (toDeleteIds.Contains(next.Id) || keepingIds.Contains(next.Id))
-                    continue;
-
-                var diffMinutes = Math.Abs((next.Date - current.Date).TotalMinutes);
-                if (diffMinutes > 5)
-                    break;
-
-                bool isSumMatch = (next.Sum == current.Sum || next.OldSum == current.Sum || next.Sum == current.OldSum);
-
-                if (isSumMatch)
-                {
-                    currentGroup.Add(next);
-                }
-            }
-
-            if (currentGroup.Count > 1)
-            {
-                var itemToKeep = currentGroup
-                    .OrderByDescending(x => x.Receipt != null)
-                    .ThenByDescending(x => !string.IsNullOrEmpty(x.PendingQrCode))
-                    .ThenByDescending(x => !string.IsNullOrEmpty(x.MccDeskription))
-                    .ThenBy(x => x.Date)
-                    .First();
-
-                keepingIds.Add(itemToKeep.Id);
-
-                foreach (var item in currentGroup.Where(x => x.Id != itemToKeep.Id))
-                {
-                    toDeleteIds.Add(item.Id);
-                }
-            }
-        }
-
-        if (toDeleteIds.Any())
-        {
-            await deleteTransactionsCallback(toDeleteIds);
-            DatesRepositorio.ClearDuplicateFlags();
-            DatesRepositorio.SearchDuplicate();
-            await LoadFinanceItemsAsync(() => _statisticsService.UpdateStatistics(AllItems));
-        }
-
-        return toDeleteIds.Count;
+        DatesRepositorio.ClearDuplicateFlags();
+        DatesRepositorio.SearchDuplicate();
+        await LoadFinanceItemsAsync(() => _statisticsService.UpdateStatistics(AllItems));
+        return actuallyDeleted;
     }
 
     public void SetCurrentFilteredList(List<FinanceItem> list)

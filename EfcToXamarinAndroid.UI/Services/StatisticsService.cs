@@ -14,11 +14,16 @@ namespace EfcToXamarinAndroid.Core.Services;
 public class StatisticsService : IStatisticsService
 {
     private readonly IFilterService _filterService;
+    private readonly TimeProvider _timeProvider;
 
-    public StatisticsService(IFilterService filterService)
+    public StatisticsService(IFilterService filterService, TimeProvider? timeProvider = null)
     {
         _filterService = filterService;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
+
+    private DateTime Today => _timeProvider.GetLocalNow().DateTime.Date;
+    private DateTime Now => _timeProvider.GetLocalNow().DateTime;
 
     #region Статистические данные
 
@@ -110,7 +115,7 @@ public class StatisticsService : IStatisticsService
             CalculateFlowStatistics(capturedList);
             CalculateDynamicsStatistics(capturedList);
             CalculateCategoryStatistics(capturedList);
-            CalculatePredictionStatistics(capturedList);
+            CalculatePredictionStatistics(capturedList, allItems.ToList());
 
             // Pre-calculate view values
             AvgIncome = DynamicsStats.DailyIncomeData?.DefaultIfEmpty(0).Average() ?? 0;
@@ -122,10 +127,24 @@ public class StatisticsService : IStatisticsService
 
     private void ClearStats()
     {
+        // W2-18: an empty filter result must zero EVERY DTO — no stale
+        // numbers from the previous period may survive.
         AvgIncome = 0;
         AvgExpense = 0;
         MaxIncome = 0;
         MaxExpense = 0;
+        TotalIncome = 0;
+        TotalExpense = 0;
+        TotalTransactionsCount = 0;
+        TotalIncomeCount = 0;
+        TotalExpenseCount = 0;
+        ExpensesByCategory.Clear();
+        CurrentStats = new TabStatisticsDto();
+        FlowStats = new FlowStatisticsDto();
+        DynamicsStats = new DynamicsStatisticsDto();
+        CategoryStats = new DynamicsStatisticsDto();
+        PredictionStats = new PredictionStatisticsDto();
+        ChartYAxisMax = 1000;
     }
 
     /// <summary>
@@ -154,18 +173,21 @@ public class StatisticsService : IStatisticsService
                 .Take(5)
                 .ToList();
 
-            // 3. Топ 5 MCC и проценты
-            var totalSum = items.Sum(x => x.Sum);
-            if (totalSum == 0) totalSum = 1;
+            // 3. Топ 5 MCC и проценты — denominator is the SAME-SIGN total (W2-18)
+            var expenseTotal = items.Where(x => x.OperationType != OperacionTyps.ZACHISLENIE && x.OperationType != OperacionTyps.UNREACHABLE).Sum(x => x.Sum);
+            var incomeTotal = items.Where(x => x.OperationType == OperacionTyps.ZACHISLENIE).Sum(x => x.Sum);
+            if (expenseTotal == 0) expenseTotal = 1;
+            if (incomeTotal == 0) incomeTotal = 1;
 
             stats.TopCategories = items
                 .Where(x => !string.IsNullOrEmpty(x.MccDescription))
-                .GroupBy(x => x.MccDescription)
+                .GroupBy(x => (Name: x.MccDescription!, IsExpense: x.OperationType != OperacionTyps.ZACHISLENIE))
                 .Select(g => new CategoryStat
                 {
-                    Name = g.Key!,
+                    Name = g.Key.Name,
                     Amount = g.Sum(x => x.Sum),
-                    Percentage = (double)((g.Sum(x => x.Sum) / totalSum) * 100)
+                    Percentage = (double)((g.Sum(x => x.Sum) / (g.Key.IsExpense ? expenseTotal : incomeTotal)) * 100),
+                    IsExpense = g.Key.IsExpense
                 })
                 .OrderByDescending(x => x.Amount)
                 .Take(5)
@@ -182,8 +204,8 @@ public class StatisticsService : IStatisticsService
             stats.DailyChartData = dailyGroups.Select(g => (double)g.Count()).ToArray();
 
             // 5. Сравнение периодов
-            DateTime start = activeDateRange?.Start?.Date ?? (allItems.Any() ? allItems.Min(x => x.Date).Date : DateTime.Today.AddDays(-30));
-            DateTime end = activeDateRange?.End?.Date ?? (allItems.Any() ? allItems.Max(x => x.Date).Date : DateTime.Today);
+            DateTime start = activeDateRange?.Start?.Date ?? (allItems.Any() ? allItems.Min(x => x.Date).Date : Today.AddDays(-30));
+            DateTime end = activeDateRange?.End?.Date ?? (allItems.Any() ? allItems.Max(x => x.Date).Date : Today);
 
             var duration = end - start;
             if (duration.TotalDays < 1) duration = TimeSpan.FromDays(30);
@@ -191,20 +213,18 @@ public class StatisticsService : IStatisticsService
             DateTime prevStart = start.Add(-duration);
             DateTime prevEnd = start;
 
-            var baseQuery = allItems.AsEnumerable();
-
-            // Применяем фильтры для предыдущего периода
-            if (!string.IsNullOrEmpty(_filterService.ActiveDescription))
-                baseQuery = baseQuery.Where(x => x.Description != null && x.Description.Contains(_filterService.ActiveDescription, StringComparison.OrdinalIgnoreCase));
-
-            if (!string.IsNullOrEmpty(_filterService.ActiveMccDescription))
-                baseQuery = baseQuery.Where(x => x.MccDescription != null && x.MccDescription.Equals(_filterService.ActiveMccDescription, StringComparison.OrdinalIgnoreCase));
-
-            if (!string.IsNullOrEmpty(_filterService.ActiveTag))
-                baseQuery = baseQuery.Where(x => x.Title != null && x.Title.Contains(_filterService.ActiveTag, StringComparison.OrdinalIgnoreCase));
-
-            if (curentType != OperacionTyps.None)
-                baseQuery = baseQuery.Where(x => x.OperationType == curentType);
+            // W2-18: previous period uses the SAME predicate as the current
+            // one (amount/global-search/etc. included), only the window shifts.
+            IEnumerable<FinanceItem> baseQuery;
+            try
+            {
+                baseQuery = _filterService.ApplyFilters(allItems, curentType, ignoreDateRange: true)
+                            ?? allItems;
+            }
+            catch
+            {
+                baseQuery = allItems;
+            }
 
             var prevItems = baseQuery.Where(x => x.Date >= prevStart && x.Date < prevEnd).ToList();
 
@@ -221,7 +241,10 @@ public class StatisticsService : IStatisticsService
     /// <summary>
     /// Расчёт прогноза: следующий доход, дневной бюджет.
     /// </summary>
-    private void CalculatePredictionStatistics(List<FinanceItem> currentItems)
+    private static DateTime SafeDate(int year, int month, int day)
+        => new(year, month, Math.Min(day, DateTime.DaysInMonth(year, month)));
+
+    private void CalculatePredictionStatistics(List<FinanceItem> currentItems, List<FinanceItem>? balanceSource = null)
     {
         var stats = new PredictionStatisticsDto();
 
@@ -231,24 +254,28 @@ public class StatisticsService : IStatisticsService
             return;
         }
 
-        // 1. Current Balance
-        var latestItemWithBalance = currentItems
+        // 1. Current Balance — from the UNFILTERED set when available (W2-18),
+        // labelled with the balance item's date. Zero balance from an item is
+        // honoured only when it is the latest balance-bearing record.
+        var balancePool = balanceSource != null && balanceSource.Count > 0 ? balanceSource : currentItems;
+        var latestItemWithBalance = balancePool
             .OrderByDescending(x => x.Date)
             .FirstOrDefault(x => x.Balance > 0);
 
         if (latestItemWithBalance != null)
         {
             stats.CurrentBalance = latestItemWithBalance.Balance;
+            stats.BalanceAsOf = latestItemWithBalance.Date;
         }
         else
         {
-            var totalInc = currentItems.Where(x => x.OperationType == OperacionTyps.ZACHISLENIE).Sum(x => x.Sum);
-            var totalExp = currentItems.Where(x => x.OperationType != OperacionTyps.ZACHISLENIE && x.OperationType != OperacionTyps.UNREACHABLE).Sum(x => x.Sum);
+            var totalInc = balancePool.Where(x => x.OperationType == OperacionTyps.ZACHISLENIE).Sum(x => x.Sum);
+            var totalExp = balancePool.Where(x => x.OperationType != OperacionTyps.ZACHISLENIE && x.OperationType != OperacionTyps.UNREACHABLE).Sum(x => x.Sum);
             stats.CurrentBalance = totalInc - totalExp;
         }
 
         // 2. Predict Next Income
-        var threeMonthsAgo = DateTime.Today.AddDays(-90);
+        var threeMonthsAgo = Today.AddDays(-90);
         var incomeItems = currentItems
             .Where(x => x.OperationType == OperacionTyps.ZACHISLENIE && x.Date >= threeMonthsAgo)
             .ToList();
@@ -271,35 +298,28 @@ public class StatisticsService : IStatisticsService
 
                 if (frequentDays.Any())
                 {
-                    var today = DateTime.Today;
+                    var today = Today;
                     DateTime? nextDate = null;
 
+                    // W2-18: clamp the payday to the month length in BOTH
+                    // branches (Feb 31 → Feb 28/29), never skip the month.
                     foreach (var day in frequentDays)
                     {
-                        try
+                        var candidate = SafeDate(today.Year, today.Month, day);
+                        if (candidate > today)
                         {
-                            var candidate = new DateTime(today.Year, today.Month, day);
-                            if (candidate > today)
-                            {
-                                nextDate = candidate;
-                                break;
-                            }
-                        } catch {}
+                            nextDate = candidate;
+                            break;
+                        }
                     }
 
                     if (nextDate == null)
                     {
                         foreach (var day in frequentDays)
                         {
-                            try
-                            {
-                                var candidate = new DateTime(today.Year, today.Month, 1).AddMonths(1);
-                                var daysInNextMonth = DateTime.DaysInMonth(candidate.Year, candidate.Month);
-                                var safeDay = Math.Min(day, daysInNextMonth);
-                                candidate = new DateTime(candidate.Year, candidate.Month, safeDay);
-                                nextDate = candidate;
-                                break;
-                            } catch {}
+                            var firstOfNext = new DateTime(today.Year, today.Month, 1).AddMonths(1);
+                            nextDate = SafeDate(firstOfNext.Year, firstOfNext.Month, day);
+                            break;
                         }
                     }
 
@@ -310,11 +330,11 @@ public class StatisticsService : IStatisticsService
 
         if (stats.PredictedIncomeDate == null)
         {
-            var today = DateTime.Today;
+            var today = Today;
             stats.PredictedIncomeDate = new DateTime(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month));
         }
 
-        var daysUntil = (stats.PredictedIncomeDate.Value - DateTime.Today).TotalDays;
+        var daysUntil = (stats.PredictedIncomeDate.Value - Today).TotalDays;
         if (daysUntil < 1) daysUntil = 1;
 
         stats.DaysUntilIncome = (int)daysUntil;
@@ -340,7 +360,7 @@ public class StatisticsService : IStatisticsService
 
         if (currentItems == null || currentItems.Count == 0)
         {
-            flowStats.CurrentPeriodDisplay = DateTime.Now.ToString("MMMM yyyy");
+            flowStats.CurrentPeriodDisplay = Now.ToString("MMMM yyyy");
             FlowStats = flowStats;
             return;
         }
@@ -362,7 +382,7 @@ public class StatisticsService : IStatisticsService
             flowStats.CurrentPeriodDisplay = $"{startDisplay:dd MMMM yyyy}";
         }
 
-        var today = DateTime.Now.Date;
+        var today = Today;
         flowStats.IsPeriodInPast = endDisplay < today;
 
         if (flowStats.IsPeriodInPast)
@@ -400,7 +420,7 @@ public class StatisticsService : IStatisticsService
             DateTime minDate = _filterService.ActiveDateRange?.Start?.Date ?? currentItems.Min(x => x.Date).Date;
             DateTime maxDate = _filterService.ActiveDateRange?.End?.Date ?? currentItems.Max(x => x.Date).Date;
 
-            DateTime today = DateTime.Now.Date;
+            DateTime today = Today;
             if (maxDate > today) maxDate = today;
 
             var totalDays = (maxDate - minDate).TotalDays;
@@ -418,8 +438,8 @@ public class StatisticsService : IStatisticsService
                 while (current <= end)
                 {
                     labels.Add(current.ToString("yyyy"));
-                    var yearEnd = current.AddYears(1).AddSeconds(-1);
-                    var chunk = currentItems.Where(x => x.Date >= current && x.Date <= yearEnd).ToList();
+                    var nextYear = current.AddYears(1);
+                    var chunk = currentItems.Where(x => x.Date >= current && x.Date < nextYear).ToList();
                     incomeData.Add((double)chunk.Where(i => i.OperationType == OperacionTyps.ZACHISLENIE).Sum(i => i.Sum));
                     expenseData.Add((double)chunk.Where(i => i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(i => i.Sum));
                     current = current.AddYears(1);
@@ -434,8 +454,8 @@ public class StatisticsService : IStatisticsService
                 while (current <= end)
                 {
                     labels.Add(current.ToString("MMM yy"));
-                    var monthEnd = current.AddMonths(1).AddSeconds(-1);
-                    var chunk = currentItems.Where(x => x.Date >= current && x.Date <= monthEnd).ToList();
+                    var nextMonth = current.AddMonths(1);
+                    var chunk = currentItems.Where(x => x.Date >= current && x.Date < nextMonth).ToList();
                     incomeData.Add((double)chunk.Where(i => i.OperationType == OperacionTyps.ZACHISLENIE).Sum(i => i.Sum));
                     expenseData.Add((double)chunk.Where(i => i.OperationType != OperacionTyps.ZACHISLENIE && i.OperationType != OperacionTyps.UNREACHABLE).Sum(i => i.Sum));
                     current = current.AddMonths(1);
@@ -509,18 +529,22 @@ public class StatisticsService : IStatisticsService
 
         if (currentItems.Any())
         {
-            var totalForCalc = currentItems.Sum(x => x.Sum);
-            if (totalForCalc == 0) totalForCalc = 1;
+            // W2-18: group by (category, sign); percentage denominator is the
+            // same-sign total (expenses % of expenses, income % of income).
+            var expenseTotal = currentItems.Where(x => x.OperationType != OperacionTyps.ZACHISLENIE && x.OperationType != OperacionTyps.UNREACHABLE).Sum(x => x.Sum);
+            var incomeTotal = currentItems.Where(x => x.OperationType == OperacionTyps.ZACHISLENIE).Sum(x => x.Sum);
+            if (expenseTotal == 0) expenseTotal = 1;
+            if (incomeTotal == 0) incomeTotal = 1;
 
             categoryStats.TopCategories = currentItems
                 .Where(x => !string.IsNullOrEmpty(x.Description))
-                .GroupBy(x => x.Description)
+                .GroupBy(x => (Name: x.Description!, IsExpense: x.OperationType != OperacionTyps.ZACHISLENIE))
                 .Select(g => new CategoryStat
                 {
-                    Name = g.Key!,
+                    Name = g.Key.Name,
                     Amount = g.Sum(x => x.Sum),
-                    Percentage = (double)((g.Sum(x => x.Sum) / totalForCalc) * 100),
-                    IsExpense = !(g.Select(x => x.OperationType).FirstOrDefault() is OperacionTyps.ZACHISLENIE)
+                    Percentage = (double)((g.Sum(x => x.Sum) / (g.Key.IsExpense ? expenseTotal : incomeTotal)) * 100),
+                    IsExpense = g.Key.IsExpense
                 })
                 .OrderByDescending(x => x.Amount)
                 .Take(5)
@@ -539,7 +563,7 @@ public class StatisticsService : IStatisticsService
         Action<DateRange?> setDateRangeCallback)
     {
         var period = defaultPeriod;
-        DateTime end = DateTime.Now.Date;
+        DateTime end = Today;
         DateTime start = end;
 
         if (period == DisplayPeriod.Auto)

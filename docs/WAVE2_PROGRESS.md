@@ -30,6 +30,13 @@ Baseline @0bb6ed7: 161 passed, 1 skipped (tag test), 162 total.
 - W2-13: BackupService DTO export/import (items+receipts+obligations, no cycles), Ids zeroed+remapped, chunked inserts, legacy DataItem[] XML accepted, FileMode.Create truncation fix.
 - W2-17: DatabaseMigrator single entry (column/index healing, per-effect history injection, HealsEnsureCreated), ObligationService first-touch migration, PDF header whitespace-normalization + template selection (real statement → 77 ops ✓).
 - Busy-lock integration test replaced by classification unit test (SQLite locks are process-scoped; in-process second connection cannot block) — noted limitation.
+- Commit: edbf387 (cluster D).
+
+## Cluster E — Statistics/filters/duplicates (W2-18..W2-20)
+- Status: DONE. Green: 259 passed / 0 skipped (+16; previously-skipped tag test now passes).
+- W2-18: ClearStats resets ALL DTOs; prev-period via FilterService.ApplyFilters(ignoreDate) = same predicate; category % per-sign denominator + (category,sign) grouping; Feb-31 clamp both branches (SafeDate); balance from unfiltered pool + BalanceAsOf label; half-open dynamics buckets; TimeProvider seam in StatisticsService.
+- W2-19: MCC filter implemented; category = contains (trimmed); tag = token equality; global search finds F2 amounts + ISO dates; all text inputs trimmed.
+- W2-20: DuplicateResolver strict criteria (type+normalized merchant+card+sum, 5min, per-pair severity), keeper prefers user-edited, GetDuplicateGroupsPreview exposed (VM + Counter confirm shows counts), DeleteTransactionsAsync returns actually-deleted count with UI rollback, AutoResolve returns DB-verified count.
 
 ## Cluster A2 — unified MoneyParser (W2-2)
 - Status: DONE. Red: MoneyParserTests compile-fail (CS0103). Green: 189 passed / 1 skipped (+28).

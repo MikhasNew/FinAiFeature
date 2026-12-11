@@ -630,11 +630,20 @@
 
     private async Task ResolveDuplicatesWithConfirmation(DuplicateSeverity severity)
     {
+        // Preview first (W2-20): show group/delete counts before confirming.
+        var preview = VM.GetDuplicateGroupsPreview(severity);
+        if (preview.Count == 0)
+        {
+            Snackbar.Add("Дубликатов указанного типа не найдено", Severity.Info);
+            return;
+        }
+
+        var deleteCount = preview.Sum(g => g.DeleteIds.Count);
         string text = severity switch
         {
-            DuplicateSeverity.RedOnly => "Вы уверены, что хотите удалить дубликаты с высокой вероятностью совпадения (менее 1 минуты разницы)?",
-            DuplicateSeverity.RedAndOrange => "Удалить красные и оранжевые дубликаты (до 3 минут разницы)?",
-            _ => "Вы уверены, что хотите разрешить все группы дубликатов? В каждой группе останется только одна транзакция."
+            DuplicateSeverity.RedOnly => $"Найдено групп: {preview.Count}, будет удалено транзакций: {deleteCount} (останется по одной в группе). Продолжить?",
+            DuplicateSeverity.RedAndOrange => $"Найдено групп: {preview.Count}, будет удалено транзакций: {deleteCount}. Продолжить?",
+            _ => $"Найдено групп: {preview.Count}, будет удалено транзакций: {deleteCount}. В каждой группе останется только одна транзакция. Продолжить?"
         };
 
         var confirmed = await DialogService.ShowMessageBox(

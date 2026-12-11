@@ -27,6 +27,7 @@ public class FilterService : IFilterService
     #region Состояние фильтров (геттеры)
 
     public DateRange? ActiveDateRange => _activeDateRange;
+    public string? ActiveMcc => _activeMcc;
     public decimal? ActiveMinAmount => _activeMinAmount;
     public decimal? ActiveMaxAmount => _activeMaxAmount;
     public string? ActiveDescription => _activeDescription;
@@ -56,8 +57,11 @@ public class FilterService : IFilterService
 
     public void SetMcc(string? mcc)
     {
-        _activeMcc = mcc;
+        _activeMcc = string.IsNullOrWhiteSpace(mcc) ? null : mcc.Trim();
     }
+
+    private static string? Trimmed(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     public void SetAdvancedFilters(
         DateRange? range,
@@ -73,11 +77,11 @@ public class FilterService : IFilterService
         _activeDateRange = range;
         _activeMinAmount = minAmount;
         _activeMaxAmount = maxAmount;
-        _activeMcc = mcc;
-        _activeDescription = description;
-        _activeMccDescription = mccDescription;
-        _activeTag = tag;
-        _activeGlobalSearch = string.IsNullOrWhiteSpace(globalSearch) ? null : globalSearch.Trim();
+        _activeMcc = Trimmed(mcc);
+        _activeDescription = Trimmed(description);
+        _activeMccDescription = Trimmed(mccDescription);
+        _activeTag = Trimmed(tag);
+        _activeGlobalSearch = Trimmed(globalSearch);
         _activeShowDuplicates = showDuplicates;
         UpdateIsAdvancedFilterActive();
 
@@ -117,6 +121,17 @@ public class FilterService : IFilterService
         out int filteredCount,
         out decimal filteredSum)
     {
+        var result = ApplyFilters(allItems, type).ToList();
+        filteredCount = result.Count;
+        filteredSum = result.Sum(x => x.Sum);
+        return result;
+    }
+
+    public IEnumerable<FinanceItem> ApplyFilters(
+        IEnumerable<FinanceItem> allItems,
+        OperacionTyps type,
+        bool ignoreDateRange = false)
+    {
         IEnumerable<FinanceItem> query = allItems;
 
         // 1. Фильтр по табу (тип операции)
@@ -129,8 +144,8 @@ public class FilterService : IFilterService
             query = query.Where(x => x.OperationType != OperacionTyps.UNREACHABLE);
         }
 
-        // 2. Фильтр по дате
-        if (_activeDateRange is not null)
+        // 2. Фильтр по дате (inclusive at both day boundaries)
+        if (!ignoreDateRange && _activeDateRange is not null)
         {
             if (_activeDateRange.Start.HasValue)
                 query = query.Where(x => x.Date.Date >= _activeDateRange.Start.Value.Date);
@@ -138,37 +153,46 @@ public class FilterService : IFilterService
                 query = query.Where(x => x.Date.Date <= _activeDateRange.End.Value.Date);
         }
 
-        // 3. Фильтр по сумме
+        // 3. Фильтр по сумме (boundary equality)
         if (_activeMinAmount.HasValue)
-            query = query.Where(x => (decimal)x.Sum >= _activeMinAmount.Value);
+            query = query.Where(x => x.Sum >= _activeMinAmount.Value);
         if (_activeMaxAmount.HasValue)
-            query = query.Where(x => (decimal)x.Sum <= _activeMaxAmount.Value);
+            query = query.Where(x => x.Sum <= _activeMaxAmount.Value);
 
-        // 4. Фильтр по описанию
+        // 4. MCC code filter (W2-19: implemented, matches SetMcc state)
+        if (!string.IsNullOrWhiteSpace(_activeMcc))
+        {
+            var mcc = _activeMcc.Trim();
+            query = query.Where(x => x.MCC.ToString(CultureInfo.InvariantCulture) == mcc);
+        }
+
+        // 5. Фильтр по описанию
         if (!string.IsNullOrWhiteSpace(_activeDescription))
         {
+            var desc = _activeDescription.Trim();
             query = query.Where(x => x.Description != null &&
-                                     x.Description.Contains(_activeDescription, StringComparison.OrdinalIgnoreCase));
+                                     x.Description.Contains(desc, StringComparison.OrdinalIgnoreCase));
         }
 
-        // 5. Фильтр по категории (MccDescription)
+        // 6. Категория: case-insensitive CONTAINS (decision §5.6, matches drawer affordance)
         if (!string.IsNullOrWhiteSpace(_activeMccDescription))
         {
+            var cat = _activeMccDescription.Trim();
             query = query.Where(x => x.MccDescription != null &&
-                                     x.MccDescription.Equals(_activeMccDescription, StringComparison.OrdinalIgnoreCase));
+                                     x.MccDescription.Contains(cat, StringComparison.OrdinalIgnoreCase));
         }
 
-        // 6. Фильтр по тегу
+        // 7. Тег: token equality over Title chips (decision §5.6)
         if (!string.IsNullOrWhiteSpace(_activeTag))
         {
-            query = query.Where(x => x.Title != null &&
-                                     x.Title.Contains(_activeTag, StringComparison.OrdinalIgnoreCase));
+            var tag = _activeTag.Trim();
+            query = query.Where(x => HasTagToken(x.Title, tag));
         }
 
-        // 7. Глобальный поиск по отображаемым полям операции
+        // 8. Глобальный поиск по отображаемым полям (+ F2 amounts, ISO/local dates)
         if (!string.IsNullOrWhiteSpace(_activeGlobalSearch))
         {
-            var search = _activeGlobalSearch;
+            var search = _activeGlobalSearch.Trim();
             query = query.Where(x =>
                 ContainsText(x.Description, search) ||
                 ContainsText(x.MccDescription, search) ||
@@ -177,24 +201,32 @@ public class FilterService : IFilterService
                 ContainsText(x.UnreachableText, search) ||
                 ContainsText(x.UnreachableOperationType, search) ||
                 x.MCC.ToString(CultureInfo.InvariantCulture).Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                x.Sum.ToString(CultureInfo.CurrentCulture).Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 x.Sum.ToString(CultureInfo.InvariantCulture).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                x.Sum.ToString("F2", CultureInfo.InvariantCulture).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                x.Sum.ToString(CultureInfo.CurrentCulture).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                x.Sum.ToString("F2", CultureInfo.CurrentCulture).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture).Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 x.Date.ToString("d", CultureInfo.CurrentCulture).Contains(search, StringComparison.OrdinalIgnoreCase));
         }
 
-        // 8. Фильтр дубликатов
+        // 9. Фильтр дубликатов
         if (_activeShowDuplicates)
         {
             query = query.Where(x => x.IsPotentialDuplicate);
         }
 
-        var result = query.ToList();
+        return query.ToList();
+    }
 
-        // Обновляем счётчики
-        filteredCount = result.Count;
-        filteredSum = result.Sum(x => x.Sum);
-
-        return result;
+    private static bool HasTagToken(string? title, string tag)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return false;
+        foreach (var token in title.Split(new[] { ' ', '\t', ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(token.Trim(), tag, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     #endregion

@@ -202,6 +202,10 @@ namespace EfcToXamarinAndroid.Core.ViewModels
                 () => DataUpdated?.Invoke(this, EventArgs.Empty));
         }
 
+        /// <summary>Duplicate groups for preview/confirm before auto-resolve (W2-20).</summary>
+        public List<DuplicateGroup> GetDuplicateGroupsPreview(DuplicateSeverity severity)
+            => _dataManagementService.GetDuplicateGroupsPreview(severity);
+
         private void UpdateFilteredCache()
         {
             _dataManagementService.UpdateFilteredCache();

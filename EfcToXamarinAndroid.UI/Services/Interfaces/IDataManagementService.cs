@@ -19,12 +19,18 @@ public interface IDataManagementService
     /// <summary>Загружает FinanceItem из DatesRepositorio и обновляет статистику.</summary>
     Task LoadFinanceItemsAsync(Action updateStatisticsCallback);
 
-    /// <summary>Удаляет транзакции по ID с оптимистичным обновлением UI.</summary>
-    Task DeleteTransactionsAsync(
+    /// <summary>
+    /// Удаляет транзакции по ID с оптимистичным обновлением UI.
+    /// Returns the number ACTUALLY deleted; DB failures roll the UI list back (W2-20).
+    /// </summary>
+    Task<int> DeleteTransactionsAsync(
         IEnumerable<int> ids,
         Action updateFilteredCacheCallback,
         Action updateStatisticsCallback,
         Action onDataUpdated);
+
+    /// <summary>Duplicate groups eligible for auto-resolve, for UI preview/confirm (W2-20).</summary>
+    List<DuplicateGroup> GetDuplicateGroupsPreview(DuplicateSeverity severity);
 
     /// <summary>
     /// Автоматически разрешает дубликаты на основе уровня строгости.

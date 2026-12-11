@@ -12,6 +12,7 @@ public interface IFilterService
     #region Состояние фильтров
 
     DateRange? ActiveDateRange { get; }
+    string? ActiveMcc { get; }
     decimal? ActiveMinAmount { get; }
     decimal? ActiveMaxAmount { get; }
     string? ActiveDescription { get; }
@@ -69,6 +70,15 @@ public interface IFilterService
         OperacionTyps type,
         out int filteredCount,
         out decimal filteredSum);
+
+    /// <summary>
+    /// Applies the ACTIVE predicate (all filters except, optionally, the date
+    /// range) — used so previous-period statistics share the current predicate (W2-18).
+    /// </summary>
+    IEnumerable<FinanceItem> ApplyFilters(
+        IEnumerable<FinanceItem> allItems,
+        OperacionTyps type,
+        bool ignoreDateRange = false);
 
     #endregion
 
