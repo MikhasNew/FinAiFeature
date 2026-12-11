@@ -13,6 +13,13 @@ When you complete a task that involves a non-obvious fix, a change in architectu
 ## 🛠 Bug Fixes & Regressions
 *List of fixes for bugs that were difficult to diagnose or might recur.*
 
+### [2026-11-29] - Keyboard-Safe Filters and MCC Dictionary Sync
+- **Problem**: On Android, the soft keyboard covered filter controls and autocomplete results, while MCC code and description inputs could diverge or suggest only values already used by transactions.
+- **Decision**: Make the filter drawer a full-width, internally scrollable sheet on phones with a fixed action footer. Use Android `AdjustPan` plus a Blazor focus handler that directly scrolls the active field to the top of the drawer, and constrain autocomplete height. Use the canonical MCC dictionary as the primary mapping source.
+- **Fix**: Synchronize code/description in both directions, prefer configured dictionary entries over historical transaction values, and populate MCC suggestions from the dictionary.
+- **Key gotcha**: A document-level focus listener with `visualViewport` did not reliably move fields in the MAUI WebView; invoke the scroll helper directly from the drawer's Blazor `focusin` event.
+- **Files**: `MauiWithMudBlazorUi/Platforms/Android/MainActivity.cs`, `EfcToXamarinAndroid.UI/Components/Pages/FilterDrawer.razor`, `EfcToXamarinAndroid.UI/Components/Pages/FinItemPage.razor`, `EfcToXamarinAndroid.UI/Services/ItemOperationsService.cs`
+
 ### [2026-11-23] - Global Search in Filter Drawer
 - **Problem**: The filter drawer had free-text description search and incomplete guidance; the user wanted global search grouped with the other filters, not on the transaction list.
 - **Decision**: Keep global search in `FilterService` so both the virtualized list and recalculated statistics use the same filter pipeline, but edit/apply it in the filter drawer together with other filters. Search descriptions, categories, tags, senders, receipt/error text, MCC, amount, and date while preserving selected operation tabs and other active filters.

@@ -50,10 +50,8 @@
         <NavMenu />
     </MudDrawer>
 
-    <MudDrawer @bind-Open="_filterDrawerOpen" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="320px">
-        <MudDrawerHeader>
-            <MudText Typo="Typo.h6" Style="font-weight: bold;">Фильтры</MudText>
-        </MudDrawerHeader>
+    <MudDrawer @bind-Open="_filterDrawerOpen" Anchor="Anchor.Right" Elevation="1"
+               Variant="@DrawerVariant.Temporary" Width="400px" Class="filter-drawer">
         <EfcToXamarinAndroid.UI.Components.Pages.FilterDrawer @bind-Open="_filterDrawerOpen" />
     </MudDrawer>
 

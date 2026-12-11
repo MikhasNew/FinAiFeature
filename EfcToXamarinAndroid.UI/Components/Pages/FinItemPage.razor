@@ -64,7 +64,9 @@
                                  ValueChanged="OnMccChanged"
                                  SearchFunc="@SearchMccCodes"
                                  ReadOnly="!Editable"
-                                 CoerceValue = "true"/>
+                                 CoerceValue="true"
+                                 DebounceInterval="200"
+                                 MaxItems="10" />
 
                 @* Поле выбора описания MCC *@
                 <MudAutocomplete T="string"
@@ -74,7 +76,9 @@
                                  ValueChanged="OnMccDescriptionChanged"
                                  SearchFunc="@SearchMccDescriptions"
                                  ReadOnly="!Editable"
-                                 CoerceValue="true" />
+                                 CoerceValue="true"
+                                 DebounceInterval="200"
+                                 MaxItems="10" />
 
 
                 <AddChipElement Editable="@(Editable)" @bind-ChipValues="ChipValues"></AddChipElement>
@@ -204,56 +208,54 @@
 
 
     // Метод вызывается, когда пользователь выбрал КОД
-    private async Task OnMccChanged(int newCode)
+    private Task OnMccChanged(int newCode)
     {
         Item.MCC = newCode;
-
-        // Ищем описание, соответствующее этому коду
-        // Предположим, в VM есть метод получения справочника
-        var reference = VM.GetMccDeskriptonsByCode(newCode);
-        if (reference != default)
-        {
-            Item.MccDescription = reference;
-            StateHasChanged();
-        }
-
+        Item.MccDescription = VM.GetMccDeskriptonsByCode(newCode);
+        StateHasChanged();
+        return Task.CompletedTask;
     }
 
     // Метод вызывается, когда пользователь выбрал ОПИСАНИЕ
-    private async Task OnMccDescriptionChanged(string newDescription)
+    private Task OnMccDescriptionChanged(string newDescription)
     {
         Item.MccDescription = newDescription;
-        // Ищем код, соответствующий этому описанию
-        var reference = VM.GetMccCodesByDeskription(newDescription);
-        if(reference!=default)
-        {
-            Item.MCC = reference;
-            StateHasChanged();
-        }
+        Item.MCC = VM.GetMccCodesByDeskription(newDescription);
+        StateHasChanged();
+        return Task.CompletedTask;
     }
 
-    // Вспомогательные методы поиска для Autocomplete (как в предыдущем ответе)
-    private async Task<IEnumerable<int>> SearchMccCodes(string value, CancellationToken token)
+    private Task<IEnumerable<int>> SearchMccCodes(string value, CancellationToken token)
     {
-        var codes = VM.GetMccCodes(Item.OperationType);
-        if (string.IsNullOrEmpty(value)) return codes;
-        if (codes.Any())
-            return codes.Where(x => x.ToString().Contains(value));
-        else return null;
+        token.ThrowIfCancellationRequested();
+        IEnumerable<int> codes = VM.MccCodes.Keys.OrderBy(x => x);
+        if (Item.MCC != 0 && !VM.MccCodes.ContainsKey(Item.MCC))
+            codes = codes.Append(Item.MCC).OrderBy(x => x);
+
+        if (!string.IsNullOrWhiteSpace(value))
+            codes = codes.Where(x => x.ToString().Contains(value, StringComparison.Ordinal));
+
+        return Task.FromResult(codes.Take(10));
     }
 
     private Task<IEnumerable<string>> SearchMccDescriptions(string value, CancellationToken token)
     {
-        // Получаем список и страхуемся от того, что сам список VM.GetMccDeskriptons может быть null
-        var descs = VM.GetMccDeskriptons(Item.OperationType) ?? Enumerable.Empty<string>();
+        token.ThrowIfCancellationRequested();
+        IEnumerable<string> descriptions = VM.MccCodes.Values
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(Item.MccDescription) &&
+            !descriptions.Contains(Item.MccDescription, StringComparer.OrdinalIgnoreCase))
+        {
+            descriptions = descriptions.Append(Item.MccDescription)
+                .OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
+        }
 
-        if (string.IsNullOrWhiteSpace(value))
-            return Task.FromResult(descs);
+        if (!string.IsNullOrWhiteSpace(value))
+            descriptions = descriptions.Where(x => x.Contains(value, StringComparison.OrdinalIgnoreCase));
 
-        // Добавляем проверку x != null внутри Where
-        var filtered = descs.Where(x => x != null && x.Contains(value, StringComparison.OrdinalIgnoreCase));
-
-        return Task.FromResult(filtered);
+        return Task.FromResult(descriptions.Take(10));
     }
     private Task<IEnumerable<string>> SearchDescriptions(string value, CancellationToken token)
     {

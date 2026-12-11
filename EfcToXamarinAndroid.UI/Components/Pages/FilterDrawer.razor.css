@@ -1,0 +1,40 @@
+.filter-drawer-content {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+.filter-drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: 0 0 auto;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--mud-palette-divider);
+}
+
+.filter-drawer-fields {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px;
+    -webkit-overflow-scrolling: touch;
+}
+
+.filter-drawer-fields.filter-drawer-keyboard-focused::after {
+    content: "";
+    display: block;
+    height: var(--filter-drawer-keyboard-spacer, 320px);
+}
+
+.filter-drawer-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex: 0 0 auto;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--mud-palette-surface);
+    border-top: 1px solid var(--mud-palette-divider);
+}

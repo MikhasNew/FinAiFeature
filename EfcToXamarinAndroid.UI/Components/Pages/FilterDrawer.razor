@@ -3,73 +3,78 @@
 @using EfcToXamarinAndroid.Core.ViewModels
 @inject MainViewModel VM
 
-<div class="pa-4" style="min-width: 300px;">
-    <MudText Typo="Typo.h6" Class="mb-4">Фильтры</MudText>
+<div class="filter-drawer-content">
+    <div class="filter-drawer-header">
+        <MudText Typo="Typo.h6">Фильтры</MudText>
+        <MudIconButton Icon="@Icons.Material.Filled.Close" aria-label="Закрыть фильтры"
+                       OnClick="@(() => OpenChanged.InvokeAsync(false))" />
+    </div>
 
-    <MudTextField T="string" Label="Глобальный поиск"
-                  @bind-Value="GlobalSearch"
-                  Placeholder="Описание, категория, тег..."
-                  HelperText="Поиск по описанию, категории, тегу, отправителю, сумме и дате."
-                  Margin="Margin.Dense"
-                  Variant="Variant.Outlined"
-                  Clearable="true"
-                  Adornment="Adornment.Start"
-                  AdornmentIcon="@Icons.Material.Filled.Search"
-                  Class="mb-3" />
+    <div class="filter-drawer-fields">
+        <MudTextField T="string" Label="Глобальный поиск"
+                      @bind-Value="GlobalSearch"
+                      Placeholder="Описание, категория, тег..."
+                      HelperText="Поиск по описанию, категории, тегу, отправителю, сумме и дате."
+                      Margin="Margin.Dense"
+                      Variant="Variant.Outlined"
+                      Clearable="true"
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Search" />
 
-    <MudDateRangePicker Label="Период" @bind-DateRange="DateRange" Margin="Margin.Dense"
-                        Variant="Variant.Outlined" HelperText="Границы периода включаются в результат." />
+        <MudDateRangePicker Label="Период" @bind-DateRange="DateRange" Margin="Margin.Dense"
+                            Variant="Variant.Outlined" HelperText="Границы периода включаются в результат." />
 
-    <MudNumericField T="decimal?" Label="Мин. сумма" @bind-Value="MinAmount" Margin="Margin.Dense"
-                     Variant="Variant.Outlined" Class="mt-3" HelperText="Не меньше указанного значения." />
-    <MudNumericField T="decimal?" Label="Макс. сумма" @bind-Value="MaxAmount" Margin="Margin.Dense"
-                     Variant="Variant.Outlined" Class="mt-2" HelperText="Не больше указанного значения." />
+        <MudNumericField T="decimal?" Label="Мин. сумма" @bind-Value="MinAmount" Margin="Margin.Dense"
+                         Variant="Variant.Outlined" Class="mt-3" HelperText="Не меньше указанного значения." />
+        <MudNumericField T="decimal?" Label="Макс. сумма" @bind-Value="MaxAmount" Margin="Margin.Dense"
+                         Variant="Variant.Outlined" Class="mt-2" HelperText="Не больше указанного значения." />
 
-    <MudAutocomplete T="string" Label="Описание операции"
-                     @bind-Value="Description"
-                     SearchFunc="@SearchDescriptions"
-                     ResetValueOnEmptyText="true"
-                     CoerceText="true"
-                     Clearable="true"
-                     Margin="Margin.Dense"
-                     Variant="Variant.Outlined"
-                     Class="mt-3"
-                     DebounceInterval="250"
-                     MaxItems="10"
-                     HelperText="Подсказки из операций; можно ввести любой фрагмент." />
+        <MudAutocomplete T="string" Label="Описание операции"
+                         @bind-Value="Description"
+                         SearchFunc="@SearchDescriptions"
+                         ResetValueOnEmptyText="true"
+                         CoerceText="true"
+                         Clearable="true"
+                         Margin="Margin.Dense"
+                         Variant="Variant.Outlined"
+                         Class="mt-3"
+                         DebounceInterval="250"
+                         MaxItems="10"
+                         HelperText="Подсказки из операций; можно ввести любой фрагмент." />
 
-    <MudAutocomplete T="string" Label="Категория"
-                     @bind-Value="MccDescription"
-                     SearchFunc="@SearchMccCategories"
-                     ResetValueOnEmptyText="true"
-                     CoerceText="true"
-                     Clearable="true"
-                     Margin="Margin.Dense"
-                     Variant="Variant.Outlined"
-                     Class="mt-3"
-                     DebounceInterval="250"
-                     MaxItems="10"
-                     HelperText="Выберите категорию из списка операций." />
+        <MudAutocomplete T="string" Label="Категория"
+                         @bind-Value="MccDescription"
+                         SearchFunc="@SearchMccCategories"
+                         ResetValueOnEmptyText="true"
+                         CoerceText="true"
+                         Clearable="true"
+                         Margin="Margin.Dense"
+                         Variant="Variant.Outlined"
+                         Class="mt-3"
+                         DebounceInterval="250"
+                         MaxItems="10"
+                         HelperText="Выберите категорию из списка операций." />
 
-    <MudAutocomplete T="string" Label="Тег"
-                     @bind-Value="Tag"
-                     SearchFunc="@SearchTags"
-                     ResetValueOnEmptyText="true"
-                     CoerceText="true"
-                     Clearable="true"
-                     Margin="Margin.Dense"
-                     Variant="Variant.Outlined"
-                     Class="mt-3"
-                     DebounceInterval="250"
-                     MaxItems="10"
-                     HelperText="Подсказки по тегам; текст ищется внутри значения." />
+        <MudAutocomplete T="string" Label="Тег"
+                         @bind-Value="Tag"
+                         SearchFunc="@SearchTags"
+                         ResetValueOnEmptyText="true"
+                         CoerceText="true"
+                         Clearable="true"
+                         Margin="Margin.Dense"
+                         Variant="Variant.Outlined"
+                         Class="mt-3"
+                         DebounceInterval="250"
+                         MaxItems="10"
+                         HelperText="Подсказки по тегам; текст ищется внутри значения." />
 
-    <MudTooltip Text="Показывает только операции, которые отмечены как возможные дубликаты.">
-        <MudSwitch T="bool" @bind-Value="ShowDuplicates" Color="Color.Warning"
-                   Label="Только дубликаты" Class="mt-4" />
-    </MudTooltip>
+        <MudTooltip Text="Показывает только операции, которые отмечены как возможные дубликаты.">
+            <MudSwitch T="bool" @bind-Value="ShowDuplicates" Color="Color.Warning"
+                       Label="Только дубликаты" Class="mt-4" />
+        </MudTooltip>
+    </div>
 
-    <div class="d-flex justify-space-between mt-6">
+    <div class="filter-drawer-actions">
         <MudButton Variant="Variant.Text" OnClick="Clear" Color="Color.Error">Сбросить</MudButton>
         <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Apply">Применить</MudButton>
     </div>

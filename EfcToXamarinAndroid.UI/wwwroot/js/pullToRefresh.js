@@ -3,6 +3,52 @@
 
     window.finAi = window.finAi || {};
     window.finAi.isCompactViewport = () => window.matchMedia("(max-width: 600px)").matches;
+    const filterInputSelector = ".filter-drawer-content input, .filter-drawer-content textarea";
+    let scrollFocusedFilterField;
+
+    const clearFilterKeyboardSpacer = () => {
+        const activeElement = document.activeElement;
+        if (activeElement instanceof Element && activeElement.closest(filterInputSelector)) return;
+
+        document.querySelectorAll(".filter-drawer-fields.filter-drawer-keyboard-focused")
+            .forEach(fields => {
+                fields.classList.remove("filter-drawer-keyboard-focused");
+                fields.style.removeProperty("--filter-drawer-keyboard-spacer");
+            });
+        scrollFocusedFilterField = null;
+    };
+
+    document.addEventListener("focusin", event => {
+        const input = event.target instanceof Element
+            ? event.target.closest(filterInputSelector)
+            : null;
+        const fields = input?.closest(".filter-drawer-fields");
+        if (!input || !fields) return;
+
+        fields.classList.add("filter-drawer-keyboard-focused");
+        fields.style.setProperty(
+            "--filter-drawer-keyboard-spacer",
+            `${Math.max(window.innerHeight * 0.55, 260)}px`);
+
+        scrollFocusedFilterField = () => {
+            if (document.activeElement !== input || !fields.isConnected) return;
+
+            const scrollDelta = input.getBoundingClientRect().top - fields.getBoundingClientRect().top - 12;
+            if (scrollDelta > 4) fields.scrollBy({ top: scrollDelta, behavior: "auto" });
+        };
+
+        [0, 100, 250, 500, 800].forEach(delay => {
+            window.setTimeout(() => scrollFocusedFilterField?.(), delay);
+        });
+    }, true);
+
+    document.addEventListener("focusout", () => {
+        window.setTimeout(clearFilterKeyboardSpacer, 350);
+    }, true);
+
+    window.addEventListener("resize", () => scrollFocusedFilterField?.());
+    window.visualViewport?.addEventListener("resize", () => scrollFocusedFilterField?.());
+    window.visualViewport?.addEventListener("scroll", () => scrollFocusedFilterField?.());
 
     window.initTransactionPullToRefresh = (dotNetReference) => {
         detachListeners?.();

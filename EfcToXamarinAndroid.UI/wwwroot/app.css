@@ -2,6 +2,33 @@ h1:focus {
     outline: none;
 }
 
+.mud-drawer.filter-drawer .mud-drawer-content {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.filter-drawer-fields {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(128, 128, 128, 0.08) transparent;
+}
+
+.filter-drawer-fields::-webkit-scrollbar {
+    width: 2px;
+}
+
+.filter-drawer-fields::-webkit-scrollbar-thumb {
+    background-color: rgba(128, 128, 128, 0.08);
+}
+
+@media (max-width: 600px) {
+    .filter-drawer {
+        width: 100vw !important;
+        max-width: 100vw !important;
+    }
+}
+
 .valid.modified:not([type=checkbox]) {
     outline: 1px solid #26b050;
 }

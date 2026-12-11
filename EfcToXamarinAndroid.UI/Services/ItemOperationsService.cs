@@ -268,11 +268,17 @@ public class ItemOperationsService : IItemOperationsService
         IEnumerable<FinanceItem> allItems,
         Dictionary<int, string> mccCodes)
     {
-        var deskr = allItems.FirstOrDefault(x => x.MccDescription == type);
+        var mcc = mccCodes.FirstOrDefault(x =>
+            string.Equals(x.Value, type, StringComparison.OrdinalIgnoreCase));
+        if (mcc.Value != null)
+            return mcc.Key;
+
+        var deskr = allItems.FirstOrDefault(x =>
+            string.Equals(x.MccDescription, type, StringComparison.OrdinalIgnoreCase));
         if (deskr != null)
             return deskr.MCC;
-        else
-            return mccCodes.FirstOrDefault(x => x.Value == type).Key;
+
+        return 0;
     }
 
     public string GetMccDeskriptonsByCode(
@@ -280,11 +286,14 @@ public class ItemOperationsService : IItemOperationsService
         IEnumerable<FinanceItem> allItems,
         Dictionary<int, string> mccCodes)
     {
+        if (mccCodes.TryGetValue(type, out var description))
+            return description;
+
         var deskr = allItems.FirstOrDefault(x => x.MCC == type);
         if (deskr != null)
             return deskr.MccDescription ?? string.Empty;
-        else
-            return mccCodes.FirstOrDefault(x => x.Key == type).Value;
+
+        return string.Empty;
     }
 
     public IEnumerable<string?> GetDeskriptions(
