@@ -211,7 +211,12 @@
     private Task OnMccChanged(int newCode)
     {
         Item.MCC = newCode;
-        Item.MccDescription = VM.GetMccDeskriptonsByCode(newCode);
+        // Preserve the current description when the code has no known mapping.
+        if (VM.TryGetMccDescriptionByCode(newCode, out var description))
+        {
+            Item.MccDescription = description ?? string.Empty;
+        }
+
         StateHasChanged();
         return Task.CompletedTask;
     }
@@ -219,8 +224,15 @@
     // Метод вызывается, когда пользователь выбрал ОПИСАНИЕ
     private Task OnMccDescriptionChanged(string newDescription)
     {
+        var currentCode = Item.MCC;
         Item.MccDescription = newDescription;
-        Item.MCC = VM.GetMccCodesByDeskription(newDescription);
+        // Preserve the current code when the typed description has no known mapping
+        // (including duplicates already mapped to the current code).
+        if (VM.TryGetMccCodeByDescription(newDescription, currentCode, out var code))
+        {
+            Item.MCC = code;
+        }
+
         StateHasChanged();
         return Task.CompletedTask;
     }

@@ -311,6 +311,12 @@ namespace EfcToXamarinAndroid.Core.ViewModels
         
         public string GetMccDeskriptonsByCode(int type) => _itemOperationsService.GetMccDeskriptonsByCode(type, AllItems, MccCodes);
 
+        public bool TryGetMccCodeByDescription(string? description, int currentCode, out int code) =>
+            _itemOperationsService.TryGetMccCodeByDescription(description, AllItems, MccCodes, out code, currentCode > 0 ? currentCode : null);
+
+        public bool TryGetMccDescriptionByCode(int code, out string? description) =>
+            _itemOperationsService.TryGetMccDescriptionByCode(code, AllItems, MccCodes, out description);
+
         public IEnumerable<string?> GetDeskriptions(OperacionTyps type) => _itemOperationsService.GetDeskriptions(type, FilteredItems);
 
         public async ValueTask<ItemsProviderResult<FinanceItem>> GetFinanceItemsProvider(ItemsProviderRequest request, OperacionTyps filterType)

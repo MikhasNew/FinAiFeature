@@ -37,9 +37,14 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
 
             Directory.CreateDirectory(_options.LogsDirectory);
 
-            _channel = Channel.CreateBounded<LogRecord>(new BoundedChannelOptions(2048)
+            var capacity = Math.Max(1, _options.LogChannelCapacity);
+            _channel = Channel.CreateBounded<LogRecord>(new BoundedChannelOptions(capacity)
             {
-                FullMode = BoundedChannelFullMode.DropOldest,
+                // Wait mode is required for exact pending accounting: TryWrite returns
+                // false when full (Enqueue then decrements). DropOldest/DropWrite return
+                // true even for dropped/evicted items, leaking _pendingWrites and making
+                // Flush/Clear burn the full timeout after the first overflow.
+                FullMode = BoundedChannelFullMode.Wait,
                 SingleReader = true,
                 SingleWriter = false
             });

@@ -24,9 +24,10 @@ window.finAi.copyText = async function (text) {
     }
 };
 
-window.finAi.pickImages = function (maxCount) {
-    return new Promise(resolve => {
+window.finAi.pickImages = function (maxCount, maxFileBytes) {
+    return new Promise((resolve, reject) => {
         const limit = Math.max(1, Number(maxCount) || 1);
+        const maxBytes = Number(maxFileBytes) > 0 ? Number(maxFileBytes) : Infinity;
         const input = document.createElement('input');
         input.type = 'file';
         input.accept = 'image/png,image/jpeg,image/webp,image/gif';
@@ -35,20 +36,39 @@ window.finAi.pickImages = function (maxCount) {
         document.body.appendChild(input);
 
         let settled = false;
-        const finish = value => {
-            if (settled) {
-                return;
+        let timeoutId = null;
+        const cleanup = () => {
+            if (timeoutId !== null) {
+                clearTimeout(timeoutId);
+                timeoutId = null;
             }
-
-            settled = true;
             window.removeEventListener('focus', onFocus);
             try {
                 input.remove();
             } catch (ignored) {
                 // The element may already be gone.
             }
+        };
+        const finish = value => {
+            if (settled) {
+                return;
+            }
+
+            settled = true;
+            cleanup();
             resolve(value);
         };
+        const finishWithError = error => {
+            if (settled) {
+                return;
+            }
+
+            settled = true;
+            cleanup();
+            reject(error);
+        };
+        // Safety net: never leave the caller hanging on _picking forever.
+        timeoutId = setTimeout(() => finish([]), 180000);
 
         const onFocus = () => {
             // Mobile browsers sometimes do not fire "change" when the dialog is cancelled.
@@ -72,21 +92,47 @@ window.finAi.pickImages = function (maxCount) {
 
         input.addEventListener('cancel', () => finish([]));
         input.addEventListener('change', async () => {
-            try {
-                const files = Array.from(input.files || []).slice(0, limit);
-                const items = [];
-                for (const file of files) {
+            const files = Array.from(input.files || []).slice(0, limit);
+            const items = [];
+            let firstError = null;
+            for (const file of files) {
+                // Precheck size before FileReader so one oversized file does not
+                // discard the valid selections in the same batch.
+                if (file.size > maxBytes) {
+                    items.push({
+                        fileName: file.name,
+                        contentType: file.type || 'application/octet-stream',
+                        base64: '',
+                        error: 'слишком большой файл'
+                    });
+                    continue;
+                }
+                try {
                     const base64 = await readAsBase64(file);
                     items.push({
                         fileName: file.name,
                         contentType: file.type || 'application/octet-stream',
-                        base64: base64
+                        base64: base64,
+                        error: ''
+                    });
+                } catch (readError) {
+                    if (!firstError) firstError = readError;
+                    items.push({
+                        fileName: file.name,
+                        contentType: file.type || 'application/octet-stream',
+                        base64: '',
+                        error: 'не удалось прочитать файл'
                     });
                 }
-                finish(items);
-            } catch (ignored) {
-                finish([]);
             }
+            // Files were selected but every read failed: surface an error instead
+            // of reporting it as a cancellation (empty result).
+            const usable = items.filter(item => !item.error);
+            if (files.length > 0 && usable.length === 0 && firstError) {
+                finishWithError(firstError && firstError.message ? firstError.message : 'Не удалось прочитать выбранные файлы');
+                return;
+            }
+            finish(items);
         });
 
         window.addEventListener('focus', onFocus, { once: true });

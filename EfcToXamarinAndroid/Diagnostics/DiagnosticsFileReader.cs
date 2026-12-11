@@ -21,31 +21,40 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         {
             var result = new List<LogRecord>();
             var logsDirectory = Path.Combine(rootDirectory, "logs");
-            if (!Directory.Exists(logsDirectory))
+            if (Directory.Exists(logsDirectory))
             {
-                return result;
-            }
-
-            foreach (var file in Directory.GetFiles(logsDirectory, "app-*.jsonl"))
-            {
-                result.AddRange(await ReadJsonLinesAsync<LogRecord>(file, cancellationToken)
-                    .ConfigureAwait(false));
-            }
-
-            foreach (var file in Directory.GetFiles(logsDirectory, "crash-*.json"))
-            {
-                try
+                foreach (var file in Directory.GetFiles(logsDirectory, "app-*.jsonl"))
                 {
-                    var json = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
-                    var record = JsonSerializer.Deserialize<LogRecord>(json, DiagnosticsJson.Indented);
-                    if (record != null)
+                    result.AddRange(await ReadJsonLinesAsync<LogRecord>(file, cancellationToken)
+                        .ConfigureAwait(false));
+                }
+
+                foreach (var file in Directory.GetFiles(logsDirectory, "crash-*.json"))
+                {
+                    try
                     {
-                        result.Add(record);
+                        var json = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
+                        var record = JsonSerializer.Deserialize<LogRecord>(json, DiagnosticsJson.Indented);
+                        if (record != null)
+                        {
+                            result.Add(record);
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore malformed crash files.
                     }
                 }
-                catch
+            }
+
+            // Single-feedback layout: attachments/<id>/logs.jsonl at the archive root.
+            var attachmentsDirectory = Path.Combine(rootDirectory, "attachments");
+            if (Directory.Exists(attachmentsDirectory))
+            {
+                foreach (var file in Directory.GetFiles(attachmentsDirectory, "logs.jsonl", SearchOption.AllDirectories))
                 {
-                    // Ignore malformed crash files.
+                    result.AddRange(await ReadJsonLinesAsync<LogRecord>(file, cancellationToken)
+                        .ConfigureAwait(false));
                 }
             }
 
@@ -57,7 +66,69 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             CancellationToken cancellationToken = default)
         {
             var path = Path.Combine(rootDirectory, "feedback", "feedback.jsonl");
-            return await ReadJsonLinesAsync<FeedbackRecord>(path, cancellationToken).ConfigureAwait(false);
+            if (File.Exists(path))
+            {
+                return await ReadJsonLinesAsync<FeedbackRecord>(path, cancellationToken).ConfigureAwait(false);
+            }
+
+            // Single-feedback layout: feedback.json at the archive root.
+            var singlePath = Path.Combine(rootDirectory, "feedback.json");
+            if (File.Exists(singlePath))
+            {
+                var json = await File.ReadAllTextAsync(singlePath, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    var record = JsonSerializer.Deserialize<FeedbackRecord>(json, DiagnosticsJson.Indented)
+                                 ?? JsonSerializer.Deserialize<FeedbackRecord>(json, DiagnosticsJson.Compact);
+                    if (record != null)
+                    {
+                        return new List<FeedbackRecord> { record };
+                    }
+                }
+                catch (Exception exception)
+                {
+                    throw new InvalidDataException(
+                        $"Single feedback file '{singlePath}' is not valid JSON; cannot build a digest from this archive.",
+                        exception);
+                }
+
+                throw new InvalidDataException(
+                    $"Single feedback file '{singlePath}' could not be parsed; cannot build a digest from this archive.");
+            }
+
+            return new List<FeedbackRecord>();
+        }
+
+        public static async Task<string?> ReadManifestPrivacyModeAsync(
+            string rootDirectory,
+            CancellationToken cancellationToken = default)
+        {
+            var manifestPath = Path.Combine(rootDirectory, "manifest.json");
+            if (!File.Exists(manifestPath))
+            {
+                return null;
+            }
+
+            try
+            {
+                var json = await File.ReadAllTextAsync(manifestPath, cancellationToken).ConfigureAwait(false);
+                using var document = JsonDocument.Parse(json);
+                foreach (var property in document.RootElement.EnumerateObject())
+                {
+                    if (string.Equals(property.Name, "privacyMode", StringComparison.OrdinalIgnoreCase) &&
+                        property.Value.ValueKind == JsonValueKind.String)
+                    {
+                        var value = property.Value.GetString();
+                        return string.IsNullOrWhiteSpace(value) ? null : value;
+                    }
+                }
+            }
+            catch
+            {
+                // A malformed manifest is not fatal; fall back to feedback records.
+            }
+
+            return null;
         }
 
         private static async Task<List<T>> ReadJsonLinesAsync<T>(

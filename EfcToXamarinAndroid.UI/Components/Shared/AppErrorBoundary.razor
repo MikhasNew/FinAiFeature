@@ -46,7 +46,7 @@ else
 @code {
     protected override Task OnErrorAsync(Exception exception)
     {
-        Diagnostics.LogFatal("Blazor.Unhandled", exception);
+        Diagnostics.LogError("Blazor.Unhandled", exception);
         return Task.CompletedTask;
     }
 

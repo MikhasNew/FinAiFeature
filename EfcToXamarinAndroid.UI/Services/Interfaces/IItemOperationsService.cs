@@ -51,6 +51,21 @@ public interface IItemOperationsService
         IEnumerable<FinanceItem> allItems,
         Dictionary<int, string> mccCodes);
 
+    /// <summary>Пытается найти MCC код по описанию; при промахе возвращает false и не меняет результат.</summary>
+    bool TryGetMccCodeByDescription(
+        string? description,
+        IEnumerable<FinanceItem> allItems,
+        Dictionary<int, string> mccCodes,
+        out int code,
+        int? currentCode = null);
+
+    /// <summary>Пытается найти описание MCC по коду; при промахе возвращает false.</summary>
+    bool TryGetMccDescriptionByCode(
+        int code,
+        IEnumerable<FinanceItem> allItems,
+        Dictionary<int, string> mccCodes,
+        out string? description);
+
     /// <summary>Возвращает уникальные описания для типа операции.</summary>
     IEnumerable<string?> GetDeskriptions(
         OperacionTyps type,

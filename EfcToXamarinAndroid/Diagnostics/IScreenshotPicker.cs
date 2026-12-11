@@ -15,6 +15,31 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         Task<IReadOnlyList<ScreenshotAttachment>> PickAsync(
             ScreenshotPickOptions options,
             CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Picks images and reports per-file rejections (oversized, unreadable, …)
+        /// instead of discarding the whole batch. Default implementation keeps the
+        /// original contract for hosts that do not override it.
+        /// </summary>
+        async Task<ScreenshotPickResult> PickWithReportAsync(
+            ScreenshotPickOptions options,
+            CancellationToken cancellationToken = default)
+        {
+            var attachments = await PickAsync(options, cancellationToken).ConfigureAwait(false);
+            return new ScreenshotPickResult
+            {
+                Attachments = attachments ?? Array.Empty<ScreenshotAttachment>(),
+                RejectedReasons = Array.Empty<string>()
+            };
+        }
+    }
+
+    /// <summary>Picked attachments plus human-readable reasons for skipped files.</summary>
+    public sealed class ScreenshotPickResult
+    {
+        public IReadOnlyList<ScreenshotAttachment> Attachments { get; init; } = Array.Empty<ScreenshotAttachment>();
+
+        public IReadOnlyList<string> RejectedReasons { get; init; } = Array.Empty<string>();
     }
 
     /// <summary>Fallback for hosts that cannot pick images.</summary>

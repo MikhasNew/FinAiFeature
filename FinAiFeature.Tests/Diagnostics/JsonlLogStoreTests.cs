@@ -101,6 +101,28 @@ public class JsonlLogStoreTests
     }
 
     [Fact]
+    public async Task Overflow_FlushDoesNotBurnFullTimeout()
+    {
+        using var context = new TestDiagnosticsContext();
+        context.Options.LogChannelCapacity = 2;
+        await using var store = new JsonlLogStore(context.Options, new Redactor(context.Options.PrivacyMode));
+
+        for (var i = 0; i < 60; i++)
+        {
+            store.Enqueue(new LogRecord { Level = "Information", Event = "Overflow.Test", Message = "x" + i });
+        }
+
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        await store.FlushAsync(TimeSpan.FromSeconds(4));
+        started.Stop();
+
+        started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+        var records = await store.ReadRecentAsync(500);
+        records.Count.Should().BeGreaterThan(0);
+        records.Count.Should().BeLessThanOrEqualTo(60);
+    }
+
+    [Fact]
     public async Task DisabledOptions_DropRecords()
     {
         using var context = new TestDiagnosticsContext();

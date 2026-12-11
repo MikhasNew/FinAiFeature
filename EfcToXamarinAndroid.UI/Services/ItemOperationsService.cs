@@ -266,34 +266,106 @@ public class ItemOperationsService : IItemOperationsService
     public int GetMccCodesByDeskription(
         string type,
         IEnumerable<FinanceItem> allItems,
-        Dictionary<int, string> mccCodes)
-    {
-        var mcc = mccCodes.FirstOrDefault(x =>
-            string.Equals(x.Value, type, StringComparison.OrdinalIgnoreCase));
-        if (mcc.Value != null)
-            return mcc.Key;
-
-        var deskr = allItems.FirstOrDefault(x =>
-            string.Equals(x.MccDescription, type, StringComparison.OrdinalIgnoreCase));
-        if (deskr != null)
-            return deskr.MCC;
-
-        return 0;
-    }
+        Dictionary<int, string> mccCodes) =>
+        TryGetMccCodeByDescription(type, allItems, mccCodes, out var code) ? code : 0;
 
     public string GetMccDeskriptonsByCode(
         int type,
         IEnumerable<FinanceItem> allItems,
-        Dictionary<int, string> mccCodes)
+        Dictionary<int, string> mccCodes) =>
+        TryGetMccDescriptionByCode(type, allItems, mccCodes, out var description)
+            ? description ?? string.Empty
+            : string.Empty;
+
+    /// <summary>
+    /// Код по описанию без изменения входных данных при промахе: возвращает false,
+    /// когда описание пустое/не найдено, чтобы вызывающий сохранил текущее значение.
+    /// При дублях в каноническом словаре (одинаковое описание у нескольких кодов)
+    /// сохраняется <paramref name="currentCode"/>, если он уже соответствует описанию.
+    /// </summary>
+    public bool TryGetMccCodeByDescription(
+        string? description,
+        IEnumerable<FinanceItem> allItems,
+        Dictionary<int, string> mccCodes,
+        out int code,
+        int? currentCode = null)
     {
-        if (mccCodes.TryGetValue(type, out var description))
-            return description;
+        code = 0;
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            return false;
+        }
 
-        var deskr = allItems.FirstOrDefault(x => x.MCC == type);
-        if (deskr != null)
-            return deskr.MccDescription ?? string.Empty;
+        var trimmed = description.Trim();
+        mccCodes ??= new Dictionary<int, string>();
+        allItems ??= Enumerable.Empty<FinanceItem>();
 
-        return string.Empty;
+        if (currentCode is > 0 &&
+            mccCodes.TryGetValue(currentCode.Value, out var currentDescription) &&
+            string.Equals(currentDescription?.Trim(), trimmed, StringComparison.OrdinalIgnoreCase))
+        {
+            code = currentCode.Value;
+            return true;
+        }
+
+        var canonicalMatches = mccCodes
+            .Where(x => string.Equals(x.Value?.Trim(), trimmed, StringComparison.OrdinalIgnoreCase))
+            .Select(x => x.Key)
+            .ToList();
+        if (canonicalMatches.Count > 0)
+        {
+            code = currentCode is > 0 && canonicalMatches.Contains(currentCode.Value)
+                ? currentCode.Value
+                : canonicalMatches[0];
+            return code > 0;
+        }
+
+        var historical = allItems.FirstOrDefault(x =>
+            !string.IsNullOrWhiteSpace(x.MccDescription) &&
+            string.Equals(x.MccDescription.Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
+        if (historical != null && historical.MCC > 0)
+        {
+            code = historical.MCC;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Описание по коду без изменения входных данных при промахе: возвращает false
+    /// для неположительных кодов и отсутствующих значений.
+    /// </summary>
+    public bool TryGetMccDescriptionByCode(
+        int code,
+        IEnumerable<FinanceItem> allItems,
+        Dictionary<int, string> mccCodes,
+        out string? description)
+    {
+        description = null;
+        if (code <= 0)
+        {
+            return false;
+        }
+
+        mccCodes ??= new Dictionary<int, string>();
+        allItems ??= Enumerable.Empty<FinanceItem>();
+
+        if (mccCodes.TryGetValue(code, out var canonical) && !string.IsNullOrWhiteSpace(canonical))
+        {
+            description = canonical;
+            return true;
+        }
+
+        var historical = allItems.FirstOrDefault(x =>
+            x.MCC == code && !string.IsNullOrWhiteSpace(x.MccDescription));
+        if (historical != null)
+        {
+            description = historical.MccDescription;
+            return true;
+        }
+
+        return false;
     }
 
     public IEnumerable<string?> GetDeskriptions(

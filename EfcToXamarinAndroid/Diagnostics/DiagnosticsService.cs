@@ -131,14 +131,39 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             string? message = null,
             IReadOnlyDictionary<string, object?>? context = null)
         {
-            var record = BuildRecord("Fatal", eventName, message ?? exception?.Message, exception, context);
-            _logStore.Enqueue(record);
-            _ = _logStore.WriteCriticalAsync(record);
+            if (!_options.Enabled)
+            {
+                return;
+            }
+
+            try
+            {
+                var record = BuildRecord("Fatal", eventName, message ?? exception?.Message, exception, context);
+                // Single write path: WriteCriticalAsync writes the crash file and
+                // appends to the main log. Enqueueing as well would duplicate the record.
+                var writeTask = _logStore.WriteCriticalAsync(record);
+                if (writeTask.IsFaulted)
+                {
+                    _ = writeTask.Exception;
+                }
+                else if (!writeTask.IsCompleted)
+                {
+                    _ = writeTask.ContinueWith(
+                        task => { _ = task.Exception; },
+                        CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted,
+                        TaskScheduler.Default);
+                }
+            }
+            catch
+            {
+                // Diagnostics must never break the caller.
+            }
         }
 
         public void Breadcrumb(string action, IReadOnlyDictionary<string, object?>? data = null)
         {
-            if (string.IsNullOrWhiteSpace(action))
+            if (!_options.Enabled || string.IsNullOrWhiteSpace(action))
             {
                 return;
             }
@@ -171,6 +196,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             }
 
             _options.Enabled = settings.Enabled;
+            _options.AttachDiagnosticsByDefault = settings.AttachDiagnosticsByDefault;
             _options.PrivacyMode = settings.ToPrivacyMode();
             _options.MaxLogFiles = Math.Max(1, settings.MaxLogFiles);
             _options.RetentionDays = Math.Max(1, settings.RetentionDays);
@@ -227,6 +253,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             }
 
             var screenshots = PrepareScreenshots(draft);
+            var attachDiagnostics = draft.AttachDiagnostics && _options.Enabled;
 
             var record = new FeedbackRecord
             {
@@ -240,59 +267,91 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 AppVersion = _paths.AppVersion,
                 SessionId = SessionId,
                 CorrelationId = CurrentCorrelationId,
-                DiagnosticsAttached = draft.AttachDiagnostics,
+                DiagnosticsAttached = attachDiagnostics,
                 PrivacyMode = _options.PrivacyMode.ToString().ToLowerInvariant(),
                 Context = _redactor.RedactDictionary(draft.Context)
             };
 
-            if (draft.AttachDiagnostics || screenshots.Count > 0)
+            if (attachDiagnostics || screenshots.Count > 0)
             {
-                IReadOnlyList<LogRecord> recent = Array.Empty<LogRecord>();
-                List<LogRecord> errors = new();
-
-                if (draft.AttachDiagnostics)
+                try
                 {
-                    recent = await _logStore.ReadRecentAsync(200, cancellationToken).ConfigureAwait(false);
-                    var crashes = await _logStore.ReadCrashesAsync(20, cancellationToken).ConfigureAwait(false);
-                    errors = recent
-                        .Concat(crashes)
-                        .Where(IsError)
-                        .OrderByDescending(item => item.Ts)
-                        .Take(50)
-                        .ToList();
+                    if (attachDiagnostics)
+                    {
+                        var recent = await _logStore.ReadRecentAsync(200, cancellationToken).ConfigureAwait(false);
+                        var crashes = await _logStore.ReadCrashesAsync(20, cancellationToken).ConfigureAwait(false);
+                        var errors = recent
+                            .Concat(crashes)
+                            .Where(IsError)
+                            .OrderByDescending(item => item.Ts)
+                            .Take(50)
+                            .ToList();
+
+                        var attachment = new
+                        {
+                            schema = DiagnosticsOptions.CurrentSchemaVersion,
+                            createdAt = record.CreatedAt,
+                            preview = await BuildAttachmentPreviewAsync(cancellationToken).ConfigureAwait(false),
+                            breadcrumbs = SnapshotBreadcrumbs(),
+                            recentErrors = errors,
+                            recentLogs = recent
+                        };
+
+                        var contextJson = JsonSerializer.Serialize(attachment, DiagnosticsJson.Indented);
+                        var snapshot = string.Join(
+                            "\n",
+                            recent.Select(item => JsonSerializer.Serialize(item, DiagnosticsJson.Compact)));
+
+                        record.AttachmentPath = await _feedbackStore
+                            .SaveAttachmentAsync(record, contextJson, snapshot, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        // Screenshot-only: minimal context, no preview/breadcrumbs/logs/errors.
+                        var minimal = new
+                        {
+                            schema = DiagnosticsOptions.CurrentSchemaVersion,
+                            createdAt = record.CreatedAt,
+                            screen = record.Screen,
+                            platform = record.Platform,
+                            appVersion = record.AppVersion,
+                            sessionId = record.SessionId,
+                            privacyMode = record.PrivacyMode,
+                            diagnosticsAttached = false,
+                            screenshotCount = screenshots.Count
+                        };
+
+                        var minimalJson = JsonSerializer.Serialize(minimal, DiagnosticsJson.Indented);
+                        record.AttachmentPath = await _feedbackStore
+                            .SaveAttachmentAsync(record, minimalJson, null, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+
+                    if (screenshots.Count > 0)
+                    {
+                        record.Screenshots = (await _feedbackStore
+                            .SaveScreenshotsAsync(record, screenshots, cancellationToken)
+                            .ConfigureAwait(false))
+                            .ToList();
+                    }
                 }
-
-                var attachment = new
+                catch
                 {
-                    schema = DiagnosticsOptions.CurrentSchemaVersion,
-                    createdAt = record.CreatedAt,
-                    preview = await BuildAttachmentPreviewAsync(cancellationToken).ConfigureAwait(false),
-                    breadcrumbs = SnapshotBreadcrumbs(),
-                    recentErrors = errors,
-                    recentLogs = recent
-                };
-
-                var contextJson = JsonSerializer.Serialize(attachment, DiagnosticsJson.Indented);
-                var snapshot = draft.AttachDiagnostics
-                    ? string.Join(
-                        "\n",
-                        recent.Select(item => JsonSerializer.Serialize(item, DiagnosticsJson.Compact)))
-                    : null;
-
-                record.AttachmentPath = await _feedbackStore
-                    .SaveAttachmentAsync(record, contextJson, snapshot, cancellationToken)
-                    .ConfigureAwait(false);
-
-                if (screenshots.Count > 0)
-                {
-                    record.Screenshots = (await _feedbackStore
-                        .SaveScreenshotsAsync(record, screenshots, cancellationToken)
-                        .ConfigureAwait(false))
-                        .ToList();
+                    _feedbackStore.DeleteAttachmentFolder(record);
+                    throw;
                 }
             }
 
-            await _feedbackStore.AppendAsync(record, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _feedbackStore.AppendAsync(record, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                _feedbackStore.DeleteAttachmentFolder(record);
+                throw;
+            }
 
             LogInfo(
                 "Feedback.Submitted",
@@ -368,12 +427,18 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 throw new KeyNotFoundException("The selected feedback record was not found.");
             }
 
-            var contextJson = await _feedbackStore
-                .ReadAttachmentAsync(record, "context.json", cancellationToken)
-                .ConfigureAwait(false);
-            var logSnapshot = await _feedbackStore
-                .ReadAttachmentAsync(record, "logs.jsonl", cancellationToken)
-                .ConfigureAwait(false);
+            // Defense in depth: never export a diagnostic snapshot for a record
+            // that was saved without diagnostics, even if files linger on disk.
+            var contextJson = record.DiagnosticsAttached
+                ? await _feedbackStore
+                    .ReadAttachmentAsync(record, "context.json", cancellationToken)
+                    .ConfigureAwait(false)
+                : null;
+            var logSnapshot = record.DiagnosticsAttached
+                ? await _feedbackStore
+                    .ReadAttachmentAsync(record, "logs.jsonl", cancellationToken)
+                    .ConfigureAwait(false)
+                : null;
 
             if (record.DiagnosticsAttached &&
                 !string.IsNullOrWhiteSpace(record.AttachmentPath) &&
@@ -434,8 +499,11 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 Title = "Выберите скриншоты"
             };
 
-        public Task<string> ExportZipAsync(CancellationToken cancellationToken = default) =>
-            DiagnosticsExporter.ExportAsync(_options, _paths, cancellationToken);
+        public async Task<string> ExportZipAsync(CancellationToken cancellationToken = default)
+        {
+            await FlushAsync().ConfigureAwait(false);
+            return await DiagnosticsExporter.ExportAsync(_options, _paths, cancellationToken).ConfigureAwait(false);
+        }
 
         public Task<string> BuildDigestAsync(int maxChars = 60000, CancellationToken cancellationToken = default) =>
             DiagnosticsDigestBuilder.BuildAsync(_options.RootDirectory, maxChars, cancellationToken);

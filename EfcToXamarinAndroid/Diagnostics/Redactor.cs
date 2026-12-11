@@ -25,20 +25,21 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             "set-cookie", "apikey", "api_key", "privatekey", "private_key",
             "email", "mail", "phone", "mobile", "phonenumber", "phone_number",
             "card", "cardnumber", "card_number", "pan", "iban", "bic",
-            "passport", "ssn", "taxid", "tax_id"
+            "passport", "ssn", "taxid", "tax_id",
+            "cvv", "cvc", "pin", "otp", "jwt"
         };
 
         private static readonly string[] SensitiveKeyFragments =
         {
             "password", "secret", "token", "authorization", "cookie",
             "apikey", "privatekey", "email", "phone", "mobile", "cardnumber",
-            "iban", "passport"
+            "iban", "passport", "cvv", "cvc", "otp", "jwt"
         };
 
         private static readonly string[] FinancialKeyFragments =
         {
             "amount", "sum", "total", "balance", "mcc", "description",
-            "shop", "merchant", "tag", "sender", "recipient", "counterparty", "price"
+            "shop", "merchant", "tag", "sender", "recipient", "counterparty", "price", "bank"
         };
 
         private static readonly Regex OAuthQueryRegex = new(
@@ -46,15 +47,15 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex KeyValueSecretRegex = new(
-            @"\b(password|passwd|pwd|secret|client_secret|clientsecret|token|access_token|refresh_token|id_token|api_key|apikey)\b\s*[=:]\s*[^\s,;&""']+",
+            @"(?:^|(?<=[\s{,;]))?""?\b(password|passwd|pwd|secret|client_secret|clientsecret|token|access_token|refresh_token|id_token|api_key|apikey|cvv|cvc|pin|otp|jwt)\b""?\s*[=:]\s*""?[^\s,;&""']+""?",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex BearerRegex = new(
-            @"\bBearer\s+[A-Za-z0-9._\-]+",
+            @"\bBearer\s+""?[A-Za-z0-9._\-]+""?",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex AuthorizationHeaderRegex = new(
-            @"\bAuthorization\b\s*[:=]\s*(?:Bearer\s+)?[^\s,;&""']+",
+            @"\bAuthorization\b""?\s*[:=]\s*""?(?:Bearer\s+""?)?[^\s,;&""']+""?",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex EmailRegex = new(
@@ -65,9 +66,13 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             @"\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,7}\b",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+        private static readonly Regex AmexRegex = new(
+            @"\b\d{4}[ -]\d{6}[ -]\d{5}\b",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
         private static readonly Regex IbanRegex = new(
             @"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?\b",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex PhoneRegex = new(
             @"(?<![\d+])\+?\d[\d\s\-()]{7,18}\d(?!\d)",
@@ -131,8 +136,11 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             result = BearerRegex.Replace(result, "Bearer " + Placeholder);
             result = KeyValueSecretRegex.Replace(result, "$1=" + Placeholder);
             result = EmailRegex.Replace(result, Placeholder);
-            result = CardRegex.Replace(result, Placeholder);
+            // IBAN before cards: otherwise the card pattern eats the digit groups
+            // of a spaced IBAN and leaves the country/check digits behind.
             result = IbanRegex.Replace(result, Placeholder);
+            result = AmexRegex.Replace(result, Placeholder);
+            result = CardRegex.Replace(result, Placeholder);
             result = PhoneRegex.Replace(result, match =>
             {
                 var value = match.Value;

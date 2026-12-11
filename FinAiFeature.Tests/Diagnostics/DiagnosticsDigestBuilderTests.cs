@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
 using System.Threading.Tasks;
 using EfcToXamarinAndroid.Core.Diagnostics;
 using FluentAssertions;
@@ -115,5 +117,79 @@ public class DiagnosticsDigestBuilderTests
 
         var groupCount = markdown.Split("### ").Length - 1;
         groupCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task BuildAsync_SingleFeedbackLayout_IncludesFeedbackAndManifestMode()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "finai-digest-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "attachments", "abc123"));
+        try
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(root, "feedback.json"),
+                "{\"schema\":1,\"id\":\"abc123\",\"type\":\"bug\",\"message\":\"Single layout feedback\",\"privacyMode\":\"diagnostic\"}");
+            await File.WriteAllTextAsync(
+                Path.Combine(root, "attachments", "abc123", "logs.jsonl"),
+                "{\"level\":\"Error\",\"event\":\"Single.Failed\",\"message\":\"boom\",\"fingerprint\":\"fp-single\"}\n");
+            await File.WriteAllTextAsync(
+                Path.Combine(root, "manifest.json"),
+                "{\"privacyMode\":\"strict\"}");
+
+            var markdown = await DiagnosticsDigestBuilder.BuildAsync(root);
+
+            markdown.Should().Contain("Single layout feedback");
+            markdown.Should().Contain("fp-single");
+            markdown.Should().Contain("Privacy mode: strict");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task BuildAsync_CorruptSingleFeedback_FailsExplicitly()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "finai-digest-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(root, "feedback.json"), "not-json{{{");
+
+            var act = () => DiagnosticsDigestBuilder.BuildAsync(root);
+
+            await act.Should().ThrowAsync<InvalidDataException>();
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task BuildAsync_ZipWithEscapingEntry_IsRejected()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "finai-digest-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var zipPath = Path.Combine(root, "evil.zip");
+        try
+        {
+            using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+            {
+                var entry = archive.CreateEntry("../evil.txt");
+                await using var stream = entry.Open();
+                await stream.WriteAsync(new byte[] { 1, 2, 3 });
+            }
+
+            var act = () => DiagnosticsDigestBuilder.BuildAsync(zipPath);
+
+            await act.Should().ThrowAsync<InvalidDataException>();
+            File.Exists(Path.Combine(Path.GetTempPath(), "evil.txt")).Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
     }
 }

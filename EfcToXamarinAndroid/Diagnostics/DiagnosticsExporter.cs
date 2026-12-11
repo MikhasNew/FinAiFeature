@@ -70,10 +70,11 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                         var contentType = ScreenshotRules.ResolveContentType(
                             screenshot.ContentType,
                             screenshot.FileName);
-                        if (contentType == null ||
+                        if (contentType == null || screenshot.Content == null ||
                             !ScreenshotRules.HasValidImageSignature(screenshot.Content, contentType))
                         {
-                            throw new InvalidDataException("A feedback screenshot is missing or invalid.");
+                            // Skip a bad screenshot instead of failing the whole export.
+                            continue;
                         }
 
                         var fileName = $"screenshot-{index + 1}{ScreenshotRules.GetExtension(contentType)}";
@@ -91,8 +92,12 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                     }
                 }
 
-                var hasDiagnosticAttachment = !string.IsNullOrWhiteSpace(contextJson) ||
-                                              !string.IsNullOrWhiteSpace(logSnapshot);
+                // Defense in depth: diagnostics are exported only when the record
+                // actually attached them, even if a stale snapshot lingers on disk.
+                var effectiveContextJson = record.DiagnosticsAttached ? contextJson : null;
+                var effectiveLogSnapshot = record.DiagnosticsAttached ? logSnapshot : null;
+                var hasDiagnosticAttachment = !string.IsNullOrWhiteSpace(effectiveContextJson) ||
+                                              !string.IsNullOrWhiteSpace(effectiveLogSnapshot);
                 var hasAttachment = hasDiagnosticAttachment || exportedScreenshots.Count > 0;
                 var exportedRecord = CopyForExport(
                     record,
@@ -106,22 +111,43 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                     Encoding.UTF8,
                     cancellationToken).ConfigureAwait(false);
 
-                if (!string.IsNullOrWhiteSpace(contextJson))
+                if (!string.IsNullOrWhiteSpace(effectiveContextJson))
                 {
                     Directory.CreateDirectory(attachmentDirectory);
+                    string redactedContext;
+                    try
+                    {
+                        redactedContext = redactor.RedactJson(effectiveContextJson);
+                    }
+                    catch
+                    {
+                        redactedContext = "{\"message\":\"" + Redactor.Placeholder + "\"}";
+                    }
+
                     await File.WriteAllTextAsync(
                         Path.Combine(attachmentDirectory, "context.json"),
-                        redactor.RedactJson(contextJson),
+                        redactedContext,
                         Encoding.UTF8,
                         cancellationToken).ConfigureAwait(false);
                 }
 
-                if (!string.IsNullOrWhiteSpace(logSnapshot))
+                if (!string.IsNullOrWhiteSpace(effectiveLogSnapshot))
                 {
                     Directory.CreateDirectory(attachmentDirectory);
-                    var redactedLines = logSnapshot
-                        .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                        .Select(line => redactor.RedactJson(line));
+                    var redactedLines = new List<string>();
+                    foreach (var line in effectiveLogSnapshot.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        try
+                        {
+                            redactedLines.Add(redactor.RedactJson(line));
+                        }
+                        catch
+                        {
+                            // Skip a corrupt line instead of failing the whole export.
+                        }
+                    }
+
                     await File.WriteAllTextAsync(
                         Path.Combine(attachmentDirectory, "logs.jsonl"),
                         string.Join("\n", redactedLines),
@@ -177,7 +203,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             Directory.CreateDirectory(options.ExportsDirectory);
 
             var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
-            var zipPath = Path.Combine(options.ExportsDirectory, $"diagnostics-{stamp}.zip");
+            var zipPath = Path.Combine(options.ExportsDirectory, $"diagnostics-{stamp}-{Guid.NewGuid():N}.zip");
             var tempDirectory = Path.Combine(
                 Path.GetTempPath(),
                 $"finai-diagnostics-{Guid.NewGuid():N}");
@@ -186,17 +212,12 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
 
             try
             {
-                CopyDirectory(options.LogsDirectory, Path.Combine(tempDirectory, "logs"), "*.jsonl", "*.json");
-                CopyDirectory(
-                    options.FeedbackDirectory,
-                    Path.Combine(tempDirectory, "feedback"),
-                    "*.jsonl",
-                    "*.json",
-                    "*.png",
-                    "*.jpg",
-                    "*.jpeg",
-                    "*.webp",
-                    "*.gif");
+                // Re-redact with the current privacy mode so the manifest mode is
+                // honest for the exported content, even for files collected earlier
+                // under a looser mode. Corrupt lines are replaced, not fatal.
+                var exportRedactor = new Redactor(options.PrivacyMode);
+                await CopyDirectoryRedactedAsync(options.LogsDirectory, Path.Combine(tempDirectory, "logs"), exportRedactor, cancellationToken).ConfigureAwait(false);
+                await CopyDirectoryRedactedAsync(options.FeedbackDirectory, Path.Combine(tempDirectory, "feedback"), exportRedactor, cancellationToken).ConfigureAwait(false);
 
                 var logCount = CountFiles(Path.Combine(tempDirectory, "logs"), "*.jsonl");
                 var crashCount = CountFiles(Path.Combine(tempDirectory, "logs"), "crash-*.json");
@@ -261,7 +282,18 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             }
         }
 
-        private static void CopyDirectory(string source, string destination, params string[] patterns)
+        private const string CorruptLinePlaceholder = "{\"level\":\"Warning\",\"message\":\"[redacted]\"}";
+
+        private static readonly HashSet<string> ExportableExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".jsonl", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif"
+        };
+
+        private static async Task CopyDirectoryRedactedAsync(
+            string source,
+            string destination,
+            Redactor redactor,
+            CancellationToken cancellationToken)
         {
             if (!Directory.Exists(source))
             {
@@ -270,21 +302,96 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
 
             Directory.CreateDirectory(destination);
 
-            foreach (var pattern in patterns)
+            foreach (var file in Directory.GetFiles(source))
             {
-                foreach (var file in Directory.GetFiles(source, pattern))
+                cancellationToken.ThrowIfCancellationRequested();
+                var extension = Path.GetExtension(file);
+                if (!ExportableExtensions.Contains(extension))
                 {
-                    File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
+                    continue;
+                }
+
+                var target = Path.Combine(destination, Path.GetFileName(file));
+                if (string.Equals(extension, ".jsonl", StringComparison.OrdinalIgnoreCase))
+                {
+                    await CopyJsonLinesRedactedAsync(file, target, redactor, cancellationToken).ConfigureAwait(false);
+                }
+                else if (string.Equals(extension, ".json", StringComparison.OrdinalIgnoreCase))
+                {
+                    await CopyJsonRedactedAsync(file, target, redactor, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    File.Copy(file, target, overwrite: true);
                 }
             }
 
             foreach (var directory in Directory.GetDirectories(source))
             {
-                CopyDirectory(
+                await CopyDirectoryRedactedAsync(
                     directory,
                     Path.Combine(destination, Path.GetFileName(directory)),
-                    patterns);
+                    redactor,
+                    cancellationToken).ConfigureAwait(false);
             }
+        }
+
+        private static async Task CopyJsonLinesRedactedAsync(
+            string source,
+            string target,
+            Redactor redactor,
+            CancellationToken cancellationToken)
+        {
+            await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(input, Encoding.UTF8);
+            await using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
+            using var writer = new StreamWriter(output, Encoding.UTF8);
+
+            string? line;
+            while ((line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false)) != null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
+
+                string redacted;
+                try
+                {
+                    redacted = redactor.RedactJson(line);
+                }
+                catch
+                {
+                    redacted = CorruptLinePlaceholder;
+                }
+
+                // RedactJson pretty-prints; collapse to one line for JSONL.
+                redacted = string.Join(" ", redacted.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
+                await writer.WriteLineAsync(redacted.AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        private static async Task CopyJsonRedactedAsync(
+            string source,
+            string target,
+            Redactor redactor,
+            CancellationToken cancellationToken)
+        {
+            var json = await File.ReadAllTextAsync(source, cancellationToken).ConfigureAwait(false);
+            string redacted;
+            try
+            {
+                redacted = string.IsNullOrWhiteSpace(json)
+                    ? "{\"message\":\"" + Redactor.Placeholder + "\"}"
+                    : redactor.RedactJson(json);
+            }
+            catch
+            {
+                redacted = "{\"message\":\"" + Redactor.Placeholder + "\"}";
+            }
+
+            await File.WriteAllTextAsync(target, redacted, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
         }
 
         private static FeedbackRecord CopyForExport(
@@ -299,9 +406,12 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 CreatedAt = record.CreatedAt,
                 Type = record.Type,
                 Rating = record.Rating,
-                Message = record.Message,
-                Expected = record.Expected,
-                Contact = record.Contact,
+                // One explicit policy: user free text (message/expected/contact) is
+                // re-redacted with the current redactor at export time, like every
+                // other exported field, so legacy records cannot leak secrets.
+                Message = redactor.RedactText(record.Message) ?? string.Empty,
+                Expected = redactor.RedactText(record.Expected),
+                Contact = redactor.RedactText(record.Contact),
                 Screen = redactor.RedactText(record.Screen),
                 Platform = record.Platform,
                 AppVersion = record.AppVersion,

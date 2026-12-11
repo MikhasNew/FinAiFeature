@@ -33,6 +33,8 @@ builder.Services.AddScoped<IFileService, WebFileService>();
 builder.Services.AddScoped<IScreenshotPicker, WebScreenshotPicker>();
 builder.Services.AddScoped<IUIService, WebUIService>();
 builder.Services.AddScoped<IQrCodeService, QrCodeService>();
+builder.Services.AddSingleton<EfcToXamarinAndroid.UI.Services.ObligationService>();
+builder.Services.AddSingleton<EfcToXamarinAndroid.UI.Services.IObligationReminderService, EfcToXamarinAndroid.UI.Services.NoOpObligationReminderService>();
 builder.Services.AddSingleton<IPermissionService, WebPermissionService>();
 
 // Email & Receipt Services
@@ -49,6 +51,7 @@ var diagnosticsOptions = new DiagnosticsOptions
 {
     RootDirectory = Path.Combine(diagnosticsPaths.AppDataDirectory, "diagnostics"),
     Enabled = diagnosticsSettings.Enabled,
+    AttachDiagnosticsByDefault = diagnosticsSettings.AttachDiagnosticsByDefault,
     PrivacyMode = diagnosticsSettings.ToPrivacyMode(),
     MaxLogFiles = Math.Max(1, diagnosticsSettings.MaxLogFiles),
     RetentionDays = Math.Max(1, diagnosticsSettings.RetentionDays)
@@ -121,15 +124,40 @@ app.UseStaticFiles();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
-app.MapGet("/api/diagnostics/export", async (DiagnosticsService service) =>
+
+// WebDebugger is a local development host: diagnostic exports are loopback-only.
+Func<HttpContext, bool> isLoopbackRequest = static context =>
 {
+    var remote = context.Connection.RemoteIpAddress;
+    if (remote != null && System.Net.IPAddress.IsLoopback(remote))
+    {
+        return true;
+    }
+
+    var host = context.Request.Host.Host;
+    return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+           (System.Net.IPAddress.TryParse(host, out var hostIp) && System.Net.IPAddress.IsLoopback(hostIp));
+};
+
+app.MapGet("/api/diagnostics/export", async (HttpContext httpContext, DiagnosticsService service) =>
+{
+    if (!isLoopbackRequest(httpContext))
+    {
+        return Results.NotFound();
+    }
+
     var path = await service.ExportZipAsync();
     return Results.File(path, "application/zip", Path.GetFileName(path));
 });
 app.MapGet(
     "/api/diagnostics/feedback/{feedbackId}/export",
-    async (string feedbackId, bool includeScreenshots, DiagnosticsService service) =>
+    async (HttpContext httpContext, string feedbackId, bool includeScreenshots, DiagnosticsService service) =>
     {
+        if (!isLoopbackRequest(httpContext))
+        {
+            return Results.NotFound();
+        }
+
         var path = await service.ExportFeedbackAsync(feedbackId, includeScreenshots);
         return Results.File(path, "application/zip", Path.GetFileName(path));
     });

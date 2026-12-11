@@ -109,25 +109,67 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             string? logSnapshot,
             CancellationToken cancellationToken = default)
         {
-            var directory = Path.Combine(_options.FeedbackDirectory, "attachments", record.Id);
-            Directory.CreateDirectory(directory);
-
-            await File.WriteAllTextAsync(
-                Path.Combine(directory, "context.json"),
-                contextJson,
-                Encoding.UTF8,
-                cancellationToken).ConfigureAwait(false);
-
-            if (!string.IsNullOrEmpty(logSnapshot))
+            if (record == null)
             {
+                throw new ArgumentNullException(nameof(record));
+            }
+
+            var directory = EnsureUnderFeedbackDirectory(
+                Path.Combine(_options.FeedbackDirectory, "attachments", SafeIdSegment(record.Id)));
+            await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                Directory.CreateDirectory(directory);
+
                 await File.WriteAllTextAsync(
-                    Path.Combine(directory, "logs.jsonl"),
-                    logSnapshot,
+                    Path.Combine(directory, "context.json"),
+                    contextJson,
                     Encoding.UTF8,
                     cancellationToken).ConfigureAwait(false);
+
+                if (!string.IsNullOrEmpty(logSnapshot))
+                {
+                    await File.WriteAllTextAsync(
+                        Path.Combine(directory, "logs.jsonl"),
+                        logSnapshot,
+                        Encoding.UTF8,
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                _lock.Release();
             }
 
             return $"attachments/{record.Id}";
+        }
+
+        /// <summary>Best-effort removal of a partially saved attachment folder.</summary>
+        public void DeleteAttachmentFolder(FeedbackRecord record)
+        {
+            try
+            {
+                if (record == null || string.IsNullOrWhiteSpace(record.Id))
+                {
+                    return;
+                }
+
+                var directory = Path.GetFullPath(
+                    Path.Combine(_options.FeedbackDirectory, "attachments", SafeIdSegment(record.Id)));
+                if (!IsUnderFeedbackDirectory(directory))
+                {
+                    return;
+                }
+
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, recursive: true);
+                }
+            }
+            catch
+            {
+                // Best effort cleanup.
+            }
         }
 
         /// <summary>
@@ -149,43 +191,53 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 return Array.Empty<FeedbackScreenshot>();
             }
 
-            var directory = Path.Combine(
+            var directory = EnsureUnderFeedbackDirectory(Path.Combine(
                 _options.FeedbackDirectory,
                 "attachments",
-                record.Id,
-                "screenshots");
-            Directory.CreateDirectory(directory);
+                SafeIdSegment(record.Id),
+                "screenshots"));
 
-            var saved = new List<FeedbackScreenshot>(screenshots.Count);
-            for (var index = 0; index < screenshots.Count; index++)
+            await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
-                var screenshot = screenshots[index];
-                var contentType = ScreenshotRules.ResolveContentType(
-                    screenshot.ContentType,
-                    screenshot.FileName);
-                if (contentType == null)
+                Directory.CreateDirectory(directory);
+
+                var saved = new List<FeedbackScreenshot>(screenshots.Count);
+                for (var index = 0; index < screenshots.Count; index++)
                 {
-                    throw new ArgumentException("Unsupported screenshot format.", nameof(screenshots));
+                    var screenshot = screenshots[index];
+                    var contentType = ScreenshotRules.ResolveContentType(
+                        screenshot.ContentType,
+                        screenshot.FileName);
+                    if (contentType == null)
+                    {
+                        throw new ArgumentException("Unsupported screenshot format.", nameof(screenshots));
+                    }
+
+                    var fileName = $"screenshot-{index + 1}{ScreenshotRules.GetExtension(contentType)}";
+                    var path = Path.Combine(directory, fileName);
+                    await File.WriteAllBytesAsync(path, screenshot.Content, cancellationToken)
+                        .ConfigureAwait(false);
+
+                    saved.Add(new FeedbackScreenshot
+                    {
+                        FileName = fileName,
+                        ContentType = contentType,
+                        SizeBytes = screenshot.Content.LongLength
+                    });
                 }
 
-                var fileName = $"screenshot-{index + 1}{ScreenshotRules.GetExtension(contentType)}";
-                var path = Path.Combine(directory, fileName);
-                await File.WriteAllBytesAsync(path, screenshot.Content, cancellationToken)
-                    .ConfigureAwait(false);
-
-                saved.Add(new FeedbackScreenshot
-                {
-                    FileName = fileName,
-                    ContentType = contentType,
-                    SizeBytes = screenshot.Content.LongLength
-                });
+                return saved;
             }
-
-            return saved;
+            finally
+            {
+                _lock.Release();
+            }
         }
 
-        public Task ClearAsync()
+        public async Task ClearAsync(CancellationToken cancellationToken = default)
         {
+            await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 if (File.Exists(FilePath))
@@ -203,8 +255,10 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             {
                 // Best effort.
             }
-
-            return Task.CompletedTask;
+            finally
+            {
+                _lock.Release();
+            }
         }
 
         public string? GetAttachmentDirectory(FeedbackRecord record)
@@ -215,7 +269,12 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             }
 
             var normalized = record.AttachmentPath.Replace('/', Path.DirectorySeparatorChar);
-            var path = Path.Combine(_options.FeedbackDirectory, normalized);
+            var path = Path.GetFullPath(Path.Combine(_options.FeedbackDirectory, normalized));
+            if (!IsUnderFeedbackDirectory(path))
+            {
+                return null;
+            }
+
             return Directory.Exists(path) ? path : null;
         }
 
@@ -230,8 +289,14 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 return null;
             }
 
-            var path = Path.Combine(directory, fileName);
-            if (!File.Exists(path))
+            var safeFileName = Path.GetFileName(fileName);
+            if (string.IsNullOrWhiteSpace(safeFileName))
+            {
+                return null;
+            }
+
+            var path = Path.GetFullPath(Path.Combine(directory, safeFileName));
+            if (!IsUnderFeedbackDirectory(path) || !File.Exists(path))
             {
                 return null;
             }
@@ -268,8 +333,8 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 return null;
             }
 
-            var path = Path.Combine(directory, safeName);
-            if (!File.Exists(path))
+            var path = Path.GetFullPath(Path.Combine(directory, safeName));
+            if (!IsUnderFeedbackDirectory(path) || !File.Exists(path))
             {
                 return null;
             }
@@ -316,6 +381,48 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             {
                 return Array.Empty<string>();
             }
+        }
+
+        private static string SafeIdSegment(string? id)
+        {
+            if (string.IsNullOrWhiteSpace(id) ||
+                id.IndexOfAny(new[] { '/', '\\' }) >= 0 ||
+                string.Equals(id, "..", StringComparison.Ordinal) ||
+                string.Equals(id, ".", StringComparison.Ordinal))
+            {
+                throw new ArgumentException("Invalid feedback record id.", nameof(id));
+            }
+
+            var safe = Path.GetFileName(id.Trim());
+            if (string.IsNullOrWhiteSpace(safe) || safe != id.Trim())
+            {
+                throw new ArgumentException("Invalid feedback record id.", nameof(id));
+            }
+
+            return safe;
+        }
+
+        private bool IsUnderFeedbackDirectory(string fullPath)
+        {
+            var basePath = Path.GetFullPath(_options.FeedbackDirectory);
+            if (!basePath.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal) &&
+                !basePath.EndsWith(Path.AltDirectorySeparatorChar.ToString(), StringComparison.Ordinal))
+            {
+                basePath += Path.DirectorySeparatorChar;
+            }
+
+            return fullPath.StartsWith(basePath, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private string EnsureUnderFeedbackDirectory(string path)
+        {
+            var fullPath = Path.GetFullPath(path);
+            if (!IsUnderFeedbackDirectory(fullPath))
+            {
+                throw new ArgumentException("Path escapes the feedback directory.", nameof(path));
+            }
+
+            return fullPath;
         }
     }
 }

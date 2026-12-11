@@ -20,10 +20,18 @@ public sealed class WebScreenshotPicker : IScreenshotPicker
         ScreenshotPickOptions options,
         CancellationToken cancellationToken = default)
     {
+        var report = await PickWithReportAsync(options, cancellationToken).ConfigureAwait(false);
+        return report.Attachments;
+    }
+
+    public async Task<ScreenshotPickResult> PickWithReportAsync(
+        ScreenshotPickOptions options,
+        CancellationToken cancellationToken = default)
+    {
         options ??= new ScreenshotPickOptions();
         if (options.MaxCount <= 0)
         {
-            return Array.Empty<ScreenshotAttachment>();
+            return new ScreenshotPickResult();
         }
 
         BrowserPickedImage[]? files;
@@ -32,24 +40,24 @@ public sealed class WebScreenshotPicker : IScreenshotPicker
             files = await _js.InvokeAsync<BrowserPickedImage[]?>(
                 "finAi.pickImages",
                 cancellationToken,
-                options.MaxCount);
-        }
-        catch (JSException)
-        {
-            return Array.Empty<ScreenshotAttachment>();
+                options.MaxCount,
+                options.MaxFileBytes);
         }
         catch (InvalidOperationException)
         {
-            // JS interop is not available during prerendering.
-            return Array.Empty<ScreenshotAttachment>();
+            // JS interop is not available during prerendering; treat as "no pick".
+            // A JSException is intentionally not swallowed here so the dialog can
+            // distinguish a real picker error from the user cancelling.
+            return new ScreenshotPickResult();
         }
 
         if (files == null || files.Length == 0)
         {
-            return Array.Empty<ScreenshotAttachment>();
+            return new ScreenshotPickResult();
         }
 
         var result = new List<ScreenshotAttachment>();
+        var rejected = new List<string>();
         foreach (var file in files)
         {
             if (result.Count >= options.MaxCount || cancellationToken.IsCancellationRequested)
@@ -57,8 +65,15 @@ public sealed class WebScreenshotPicker : IScreenshotPicker
                 break;
             }
 
+            if (!string.IsNullOrWhiteSpace(file.Error))
+            {
+                rejected.Add($"{file.FileName ?? "screenshot"}: {file.Error}");
+                continue;
+            }
+
             if (string.IsNullOrWhiteSpace(file.Base64))
             {
+                rejected.Add($"{file.FileName ?? "screenshot"}: пустой файл");
                 continue;
             }
 
@@ -69,13 +84,14 @@ public sealed class WebScreenshotPicker : IScreenshotPicker
             }
             catch (FormatException)
             {
+                rejected.Add($"{file.FileName ?? "screenshot"}: повреждённые данные");
                 continue;
             }
 
             if (content.LongLength > options.MaxFileBytes)
             {
-                throw new InvalidOperationException(
-                    "Скриншот слишком большой. Выберите изображение меньшего размера.");
+                rejected.Add($"{file.FileName ?? "screenshot"}: слишком большой файл");
+                continue;
             }
 
             result.Add(new ScreenshotAttachment
@@ -86,7 +102,7 @@ public sealed class WebScreenshotPicker : IScreenshotPicker
             });
         }
 
-        return result;
+        return new ScreenshotPickResult { Attachments = result, RejectedReasons = rejected };
     }
 
     private sealed class BrowserPickedImage
@@ -96,5 +112,7 @@ public sealed class WebScreenshotPicker : IScreenshotPicker
         public string? ContentType { get; set; }
 
         public string? Base64 { get; set; }
+
+        public string? Error { get; set; }
     }
 }

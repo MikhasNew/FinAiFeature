@@ -65,6 +65,12 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         /// <summary>Minimum level for framework log messages bridged through <c>ILogger</c>.</summary>
         public LogLevel MinimumFrameworkLevel { get; set; } = LogLevel.Warning;
 
+        /// <summary>Bounded capacity of the in-memory log channel. Excess records are dropped.</summary>
+        public int LogChannelCapacity { get; set; } = 2048;
+
+        /// <summary>Default for the feedback dialog's "attach diagnostics" switch.</summary>
+        public bool AttachDiagnosticsByDefault { get; set; } = true;
+
         public string LogsDirectory => Path.Combine(RootDirectory, "logs");
 
         public string FeedbackDirectory => Path.Combine(RootDirectory, "feedback");

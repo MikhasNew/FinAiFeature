@@ -1,0 +1,13 @@
+.diagnostics-pre {
+    max-height: 320px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+    padding: 8px;
+    margin-top: 8px;
+    border-radius: 8px;
+    background: var(--mud-palette-background-grey);
+    font-size: 0.8rem;
+}

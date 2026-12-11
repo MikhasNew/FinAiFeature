@@ -37,7 +37,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                         Path.GetTempPath(),
                         $"finai-digest-{Guid.NewGuid():N}");
                     Directory.CreateDirectory(temporaryDirectory);
-                    ZipFile.ExtractToDirectory(rootDirectory, temporaryDirectory);
+                    ExtractZipSafely(rootDirectory, temporaryDirectory);
                     workingDirectory = temporaryDirectory;
                 }
 
@@ -52,8 +52,11 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 var feedback = await DiagnosticsFileReader
                     .ReadFeedbackAsync(workingDirectory, cancellationToken)
                     .ConfigureAwait(false);
+                var manifestPrivacyMode = await DiagnosticsFileReader
+                    .ReadManifestPrivacyModeAsync(workingDirectory, cancellationToken)
+                    .ConfigureAwait(false);
 
-                var markdown = Build(logs, feedback);
+                var markdown = Build(logs, feedback, privacyModeOverride: manifestPrivacyMode);
                 return Truncate(markdown, maxChars);
             }
             finally
@@ -75,7 +78,8 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         public static string Build(
             IReadOnlyList<LogRecord> logs,
             IReadOnlyList<FeedbackRecord> feedback,
-            int maxErrorGroups = 20)
+            int maxErrorGroups = 20,
+            string? privacyModeOverride = null)
         {
             logs ??= Array.Empty<LogRecord>();
             feedback ??= Array.Empty<FeedbackRecord>();
@@ -89,9 +93,11 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             var lastTimestamp = logs.Count > 0 ? logs.Max(record => record.Ts) : (DateTimeOffset?)null;
             var platform = logs.Select(record => record.Platform).FirstOrDefault(value => !string.IsNullOrEmpty(value));
             var appVersion = logs.Select(record => record.AppVersion).FirstOrDefault(value => !string.IsNullOrEmpty(value));
-            var privacyMode = feedback
-                .Select(record => record.PrivacyMode)
-                .FirstOrDefault(value => !string.IsNullOrEmpty(value)) ?? "see manifest";
+            var privacyMode = !string.IsNullOrWhiteSpace(privacyModeOverride)
+                ? privacyModeOverride
+                : feedback
+                    .Select(record => record.PrivacyMode)
+                    .FirstOrDefault(value => !string.IsNullOrEmpty(value)) ?? "see manifest";
 
             var builder = new StringBuilder();
             builder.AppendLine("# FinApp diagnostics digest");
@@ -258,6 +264,67 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             builder.AppendLine();
 
             return builder.ToString();
+        }
+
+        private const int MaxZipEntries = 1000;
+        private const long MaxZipEntryBytes = 50 * 1024 * 1024;
+        private const long MaxZipTotalBytes = 100 * 1024 * 1024;
+
+        private static void ExtractZipSafely(string zipPath, string destinationDirectory)
+        {
+            var destinationBase = Path.GetFullPath(destinationDirectory);
+            if (!destinationBase.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal))
+            {
+                destinationBase += Path.DirectorySeparatorChar;
+            }
+
+            using var archive = ZipFile.OpenRead(zipPath);
+            if (archive.Entries.Count > MaxZipEntries)
+            {
+                throw new InvalidDataException(
+                    $"ZIP archive contains {archive.Entries.Count} entries; the limit is {MaxZipEntries}.");
+            }
+
+            long totalBytes = 0;
+            foreach (var entry in archive.Entries)
+            {
+                if (entry.Length > MaxZipEntryBytes)
+                {
+                    throw new InvalidDataException(
+                        $"ZIP entry '{entry.FullName}' decompresses to {entry.Length} bytes; the limit is {MaxZipEntryBytes}.");
+                }
+
+                var targetPath = Path.GetFullPath(Path.Combine(destinationBase, entry.FullName));
+                if (!targetPath.StartsWith(destinationBase, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException($"ZIP entry '{entry.FullName}' escapes the destination folder.");
+                }
+
+                if (string.IsNullOrEmpty(entry.Name))
+                {
+                    Directory.CreateDirectory(targetPath);
+                    continue;
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+                using var entryStream = entry.Open();
+                using var fileStream = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                var buffer = new byte[81920];
+                long entryBytes = 0;
+                int read;
+                while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    entryBytes += read;
+                    totalBytes += read;
+                    if (entryBytes > MaxZipEntryBytes || totalBytes > MaxZipTotalBytes)
+                    {
+                        throw new InvalidDataException(
+                            "ZIP decompressed size exceeds the digest extraction limits (50 MB per entry / 100 MB total).");
+                    }
+
+                    fileStream.Write(buffer, 0, read);
+                }
+            }
         }
 
         private static bool IsError(LogRecord record) =>

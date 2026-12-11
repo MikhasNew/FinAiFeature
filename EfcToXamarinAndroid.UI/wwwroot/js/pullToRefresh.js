@@ -6,6 +6,44 @@
     const filterInputSelector = ".filter-drawer-content input, .filter-drawer-content textarea";
     let scrollFocusedFilterField;
 
+    // Only text-like fields can open a soft keyboard. Excludes checkboxes/switches
+    // (MudSwitch), radio/file inputs and readonly date-picker inputs.
+    const isTextLikeInput = element => {
+        if (!element || element.disabled || element.readOnly) return false;
+        if (element.tagName === "TEXTAREA") return true;
+        if (element.tagName !== "INPUT") return false;
+        const type = (element.getAttribute("type") || "text").toLowerCase();
+        return ["text", "search", "email", "tel", "url", "password", "number"].includes(type);
+    };
+
+    // A spacer is only useful when a soft keyboard is plausible: coarse pointer
+    // (touch device) or a visual viewport already shrunk by the keyboard.
+    const keyboardPlausiblyPresent = () => {
+        if (window.matchMedia?.("(pointer: coarse)").matches) return true;
+        const viewport = window.visualViewport;
+        return Boolean(viewport && viewport.height < window.innerHeight - 60);
+    };
+
+    // Spacer height from the actual visual viewport (keyboard height), recomputed
+    // on resize while focused. The fixed 55% guess is only a fallback for engines
+    // without visualViewport after a coarse-pointer focus.
+    const computeKeyboardSpacer = () => {
+        const viewport = window.visualViewport;
+        if (viewport) {
+            return Math.max(window.innerHeight - viewport.height, 0);
+        }
+        return Math.max(window.innerHeight * 0.55, 260);
+    };
+
+    const updateKeyboardSpacer = fields => {
+        const spacer = computeKeyboardSpacer();
+        if (spacer > 0) {
+            fields.style.setProperty("--filter-drawer-keyboard-spacer", `${spacer}px`);
+        } else {
+            fields.style.removeProperty("--filter-drawer-keyboard-spacer");
+        }
+    };
+
     const clearFilterKeyboardSpacer = () => {
         const activeElement = document.activeElement;
         if (activeElement instanceof Element && activeElement.closest(filterInputSelector)) return;
@@ -24,14 +62,18 @@
             : null;
         const fields = input?.closest(".filter-drawer-fields");
         if (!input || !fields) return;
+        if (!isTextLikeInput(input)) return;
+        if (!keyboardPlausiblyPresent()) return;
 
         fields.classList.add("filter-drawer-keyboard-focused");
-        fields.style.setProperty(
-            "--filter-drawer-keyboard-spacer",
-            `${Math.max(window.innerHeight * 0.55, 260)}px`);
+        updateKeyboardSpacer(fields);
 
         scrollFocusedFilterField = () => {
             if (document.activeElement !== input || !fields.isConnected) return;
+
+            // Keyboard opening/closing animates visualViewport; keep the spacer
+            // in sync instead of relying on the initial focus-time estimate.
+            updateKeyboardSpacer(fields);
 
             const scrollDelta = input.getBoundingClientRect().top - fields.getBoundingClientRect().top - 12;
             if (scrollDelta > 4) fields.scrollBy({ top: scrollDelta, behavior: "auto" });

@@ -13,10 +13,18 @@ public sealed class MauiScreenshotPicker : IScreenshotPicker
         ScreenshotPickOptions options,
         CancellationToken cancellationToken = default)
     {
+        var report = await PickWithReportAsync(options, cancellationToken).ConfigureAwait(false);
+        return report.Attachments;
+    }
+
+    public async Task<ScreenshotPickResult> PickWithReportAsync(
+        ScreenshotPickOptions options,
+        CancellationToken cancellationToken = default)
+    {
         options ??= new ScreenshotPickOptions();
         if (options.MaxCount <= 0)
         {
-            return Array.Empty<ScreenshotAttachment>();
+            return new ScreenshotPickResult();
         }
 
         var pickOptions = new PickOptions
@@ -39,10 +47,11 @@ public sealed class MauiScreenshotPicker : IScreenshotPicker
 
         if (files == null)
         {
-            return Array.Empty<ScreenshotAttachment>();
+            return new ScreenshotPickResult();
         }
 
         var result = new List<ScreenshotAttachment>();
+        var rejected = new List<string>();
         foreach (var file in files)
         {
             if (result.Count >= options.MaxCount || cancellationToken.IsCancellationRequested)
@@ -53,6 +62,7 @@ public sealed class MauiScreenshotPicker : IScreenshotPicker
             var contentType = ScreenshotRules.ResolveContentType(file.ContentType, file.FileName);
             if (contentType == null)
             {
+                rejected.Add($"{file.FileName ?? "screenshot"}: неподдерживаемый формат");
                 continue;
             }
 
@@ -69,16 +79,20 @@ public sealed class MauiScreenshotPicker : IScreenshotPicker
             }
             catch (InvalidOperationException)
             {
-                // The file is larger than the configured limit; surface it to the user.
+                // Oversized file: skip it, keep the valid ones in the batch.
+                rejected.Add($"{file.FileName ?? "screenshot"}: слишком большой файл");
+            }
+            catch (OperationCanceledException)
+            {
                 throw;
             }
             catch
             {
-                // Skip files that disappeared or could not be read; keep the rest.
+                rejected.Add($"{file.FileName ?? "screenshot"}: не удалось прочитать");
             }
         }
 
-        return result;
+        return new ScreenshotPickResult { Attachments = result, RejectedReasons = rejected };
     }
 
     private static async Task<byte[]> ReadWithLimitAsync(

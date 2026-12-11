@@ -47,8 +47,8 @@
             </MudItem>
             <MudItem xs="12" sm="6">
                 <MudTextField @bind-Value="_contact"
-                              Label="Контакт (необязательно)"
-                              Placeholder="Email или Telegram"
+                              Label="Telegram (необязательно)"
+                              Placeholder="username"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               MaxLength="200" />
@@ -60,6 +60,11 @@
         <MudSwitch @bind-Value="_attachDiagnostics"
                    Label="Приложить диагностику"
                    Color="Color.Primary" />
+
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+            Скриншоты сохраняются как есть и не редактируются автоматически.
+            Проверьте, что на изображениях нет личных данных.
+        </MudAlert>
 
         <div class="d-flex align-center gap-2 flex-wrap mt-2">
             <MudButton Variant="Variant.Outlined"
@@ -75,25 +80,46 @@
 
         @if (_screenshots.Count > 0)
         {
-            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
-                Скриншоты сохраняются как есть и не редактируются автоматически.
-                Проверьте, что на изображениях нет личных данных.
-            </MudAlert>
-
             <div class="d-flex gap-2 flex-wrap mt-2 mb-2">
                 @foreach (var screenshot in _screenshots)
                 {
-                    <div style="position: relative; width: 132px;">
-                        <img src="@ToDataUrl(screenshot)"
-                             alt="Скриншот"
-                             style="width: 132px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--mud-palette-lines-default);" />
-                        <MudIconButton Icon="@Icons.Material.Filled.Close"
-                                       Size="Size.Small"
-                                       OnClick="@(() => RemoveScreenshot(screenshot))"
-                                       Style="position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,0.6); color: white;" />
+                    <div style="width: 132px;">
+                        <button type="button"
+                                @onclick="@(() => _expandedScreenshot = screenshot)"
+                                aria-label="@($"Открыть скриншот {screenshot.FileName}")"
+                                style="min-width: 40px; min-height: 40px; padding: 0; background: none; border: none; cursor: pointer; display: block;">
+                            <img src="@GetDataUrl(screenshot)"
+                                 alt="@screenshot.FileName"
+                                 style="width: 132px; height: 96px; object-fit: contain; border-radius: 8px; border: 1px solid var(--mud-palette-lines-default); background: var(--mud-palette-background-grey);" />
+                        </button>
+                        <MudText Typo="Typo.caption" Class="d-block">@screenshot.FileName</MudText>
                         <MudText Typo="Typo.caption" Class="d-block">@FormatSize(screenshot.Content.LongLength)</MudText>
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                       Size="Size.Small"
+                                       Disabled="_submitting || _picking"
+                                       aria-label="@($"Удалить скриншот {screenshot.FileName}")"
+                                       OnClick="@(() => RemoveScreenshot(screenshot))"
+                                       Style="min-width: 40px; min-height: 40px;" />
                     </div>
                 }
+            </div>
+        }
+
+        @if (_expandedScreenshot is not null)
+        {
+            <div class="mt-2 mb-2">
+                <img src="@GetDataUrl(_expandedScreenshot)"
+                     alt="@_expandedScreenshot.FileName"
+                     style="width: 100%; max-height: 60vh; object-fit: contain; border-radius: 8px; border: 1px solid var(--mud-palette-lines-default); background: var(--mud-palette-background-grey);" />
+                <div class="d-flex align-center gap-2 mt-1">
+                    <MudText Typo="Typo.caption">@_expandedScreenshot.FileName</MudText>
+                    <MudSpacer />
+                    <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                   Size="Size.Small"
+                                   aria-label="Закрыть предпросмотр скриншота"
+                                   OnClick="@(() => _expandedScreenshot = null)"
+                                   Style="min-width: 40px; min-height: 40px;" />
+                </div>
             </div>
         }
 
@@ -134,12 +160,12 @@
     </DialogContent>
 
     <DialogActions>
-        <MudButton OnClick="Cancel" Disabled="_submitting">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Disabled="_submitting || _picking">Отмена</MudButton>
         <MudButton Variant="Variant.Filled"
                    Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.Send"
                    OnClick="SubmitAsync"
-                   Disabled="_submitting">
+                   Disabled="_submitting || _picking">
             @(_submitting ? "Сохраняем..." : "Сохранить отзыв")
         </MudButton>
     </DialogActions>
@@ -163,11 +189,14 @@
     private bool _picking;
     private FeedbackAttachmentPreview? _preview;
     private readonly List<ScreenshotAttachment> _screenshots = new();
+    private readonly Dictionary<ScreenshotAttachment, string> _dataUrls = new();
+    private ScreenshotAttachment? _expandedScreenshot;
 
     private int MaxScreenshots => Math.Max(1, Diagnostics.Options.MaxFeedbackScreenshots);
 
     protected override async Task OnInitializedAsync()
     {
+        _attachDiagnostics = Diagnostics.Options.AttachDiagnosticsByDefault;
         _type = string.IsNullOrWhiteSpace(InitialType) ? "bug" : InitialType!;
         _message = PrefilledMessage ?? string.Empty;
         _expected = PrefilledExpected ?? string.Empty;
@@ -201,10 +230,17 @@
         _picking = true;
         try
         {
-            var picked = await ScreenshotPicker.PickAsync(
+            var report = await ScreenshotPicker.PickWithReportAsync(
                 Diagnostics.CreateScreenshotPickOptions(remaining));
 
-            foreach (var screenshot in picked)
+            if (report.RejectedReasons.Count > 0)
+            {
+                Snackbar.Add(
+                    $"Пропущено файлов: {report.RejectedReasons.Count} ({string.Join("; ", report.RejectedReasons)})",
+                    Severity.Warning);
+            }
+
+            foreach (var screenshot in report.Attachments)
             {
                 if (_screenshots.Count >= MaxScreenshots)
                 {
@@ -219,6 +255,7 @@
                 }
 
                 _screenshots.Add(screenshot);
+                _dataUrls[screenshot] = ToDataUrl(screenshot);
             }
         }
         catch (Exception exception)
@@ -268,7 +305,18 @@
         return null;
     }
 
-    private void RemoveScreenshot(ScreenshotAttachment screenshot) => _screenshots.Remove(screenshot);
+    private void RemoveScreenshot(ScreenshotAttachment screenshot)
+    {
+        _screenshots.Remove(screenshot);
+        _dataUrls.Remove(screenshot);
+        if (ReferenceEquals(_expandedScreenshot, screenshot))
+        {
+            _expandedScreenshot = null;
+        }
+    }
+
+    private string GetDataUrl(ScreenshotAttachment screenshot) =>
+        _dataUrls.TryGetValue(screenshot, out var url) ? url : string.Empty;
 
     private static string ToDataUrl(ScreenshotAttachment screenshot)
     {

@@ -45,6 +45,7 @@ namespace MauiAppWithMudBlazor
             {
                 RootDirectory = Path.Combine(diagnosticsPaths.AppDataDirectory, "diagnostics"),
                 Enabled = diagnosticsSettings.Enabled,
+                AttachDiagnosticsByDefault = diagnosticsSettings.AttachDiagnosticsByDefault,
                 PrivacyMode = diagnosticsSettings.ToPrivacyMode(),
                 MaxLogFiles = Math.Max(1, diagnosticsSettings.MaxLogFiles),
                 RetentionDays = Math.Max(1, diagnosticsSettings.RetentionDays)

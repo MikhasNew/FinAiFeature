@@ -129,6 +129,39 @@ public class DiagnosticsExporterTests
         archive.Entries.Should().Contain(entry => entry.Name == "README.md");
     }
 
+    [Fact]
+    public async Task Export_ReRedactsLegacyLogsAndReplacesCorruptLines()
+    {
+        using var context = new TestDiagnosticsContext();
+        await using var service = context.CreateService();
+        Directory.CreateDirectory(context.Options.LogsDirectory);
+        await File.WriteAllTextAsync(
+            Path.Combine(context.Options.LogsDirectory, "app-20260101-001.jsonl"),
+            "{\"level\":\"Error\",\"event\":\"Legacy\",\"message\":\"token=legacy-secret\",\"context\":{\"amount\":42}}\nnot-json{{{\n");
+        service.UpdateSettings(new DiagnosticsSettings { Enabled = true, PrivacyMode = "strict" });
+
+        var zipPath = await service.ExportZipAsync();
+
+        using var archive = ZipFile.OpenRead(zipPath);
+        var logEntryText = string.Empty;
+        foreach (var entry in archive.Entries.Where(e => e.FullName.Replace('\\', '/').EndsWith("app-20260101-001.jsonl")))
+        {
+            await using var stream = entry.Open();
+            using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
+            logEntryText += await reader.ReadToEndAsync();
+        }
+
+        logEntryText.Should().NotContain("legacy-secret");
+        logEntryText.Should().NotContain("\"amount\": 42");
+        logEntryText.Should().Contain(Redactor.Placeholder);
+
+        var manifestEntry = archive.Entries.Single(entry => entry.Name == "manifest.json");
+        await using var manifestStream = manifestEntry.Open();
+        using var manifestReader = new StreamReader(manifestStream);
+        var manifest = await manifestReader.ReadToEndAsync();
+        manifest.Should().Contain("\"privacyMode\": \"strict\"");
+    }
+
     private static async Task<string> ReadEntryAsync(ZipArchive archive, string name)
     {
         var entry = archive.Entries.Single(item => item.FullName.Replace('\\', '/') == name);

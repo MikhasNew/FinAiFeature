@@ -54,7 +54,7 @@ public class RedactorTests
         result.Context!["amount"].Should().Be(Redactor.Placeholder);
         result.Context["sum"].Should().Be(Redactor.Placeholder);
         result.Context["mcc"].Should().Be(Redactor.Placeholder);
-        result.Context["bank"].Should().Be("Test Bank");
+        result.Context["bank"].Should().Be(Redactor.Placeholder);
     }
 
     [Theory]
@@ -108,6 +108,86 @@ public class RedactorTests
         var result = redactor.RedactText(text);
 
         result.Should().Be(text);
+    }
+
+    [Fact]
+    public void RedactText_RemovesQuotedJsonSecrets()
+    {
+        var redactor = new Redactor();
+        var result = redactor.RedactText("{\"token\":\"abc-secret-123\",\"password\":\"hunter2-secret\"}");
+
+        result.Should().NotContain("abc-secret-123");
+        result.Should().NotContain("hunter2-secret");
+    }
+
+    [Theory]
+    [InlineData("cvv=123")]
+    [InlineData("cvc: 456")]
+    [InlineData("\"pin\":\"7890\"")]
+    [InlineData("otp=4321")]
+    [InlineData("\"jwt\":\"eyJhbGciOi.test\"")]
+    public void RedactText_RemovesCvvPinOtpJwtSecrets(string text)
+    {
+        var redactor = new Redactor();
+        var result = redactor.RedactText(text);
+
+        result.Should().Contain(Redactor.Placeholder);
+        result.Should().NotContain("123");
+        result.Should().NotContain("456");
+        result.Should().NotContain("7890");
+        result.Should().NotContain("4321");
+        result.Should().NotContain("eyJhbGciOi.test");
+    }
+
+    [Fact]
+    public void RedactDictionary_RemovesCvvPinOtpJwtKeys()
+    {
+        var redactor = new Redactor();
+        var record = new LogRecord
+        {
+            Message = "test",
+            Context = new Dictionary<string, object?>
+            {
+                ["cvv"] = "123",
+                ["cvc"] = "456",
+                ["pin"] = "7890",
+                ["otp"] = "4321",
+                ["jwt"] = "token-value",
+                ["note"] = "keep me"
+            }
+        };
+
+        var result = redactor.Apply(record);
+
+        result.Context!["cvv"].Should().Be(Redactor.Placeholder);
+        result.Context["cvc"].Should().Be(Redactor.Placeholder);
+        result.Context["pin"].Should().Be(Redactor.Placeholder);
+        result.Context["otp"].Should().Be(Redactor.Placeholder);
+        result.Context["jwt"].Should().Be(Redactor.Placeholder);
+        result.Context["note"].Should().Be("keep me");
+    }
+
+    [Fact]
+    public void RedactText_RemovesLowercaseIbanAndSpacedAmex()
+    {
+        var redactor = new Redactor();
+        var result = redactor.RedactText("iban de89 3704 0044 0532 0130 00 card 3782 822463 10005");
+
+        result.Should().NotContain("de89");
+        result.Should().NotContain("3782 822463 10005");
+        result.Should().Contain(Redactor.Placeholder);
+    }
+
+    [Theory]
+    [InlineData("diagnostic", PrivacyMode.Diagnostic)]
+    [InlineData("DIAGNOSTIC", PrivacyMode.Diagnostic)]
+    [InlineData("strict", PrivacyMode.Strict)]
+    [InlineData("weird-unknown", PrivacyMode.Strict)]
+    [InlineData(null, PrivacyMode.Strict)]
+    [InlineData("", PrivacyMode.Strict)]
+    public void Settings_UnknownPrivacyMode_FallsBackToStrict(string? mode, PrivacyMode expected)
+    {
+        new DiagnosticsSettings { PrivacyMode = mode! }.ToPrivacyMode().Should().Be(expected);
     }
 
     [Fact]

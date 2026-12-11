@@ -122,6 +122,17 @@ public class FeedbackStoreTests
     }
 
     [Fact]
+    public async Task AttachmentPathTraversal_IsRejected()
+    {
+        using var context = new TestDiagnosticsContext();
+        var store = new FeedbackStore(context.Options);
+        var record = new FeedbackRecord { Message = "evil", AttachmentPath = "../../feedback.jsonl" };
+
+        store.GetAttachmentDirectory(record).Should().BeNull();
+        (await store.ReadAttachmentAsync(record, "context.json")).Should().BeNull();
+    }
+
+    [Fact]
     public async Task ClearAsync_RemovesRecordsAndAttachments()
     {
         using var context = new TestDiagnosticsContext();

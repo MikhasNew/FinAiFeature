@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using EfcToXamarinAndroid.Core.Diagnostics;
 using FluentAssertions;
@@ -197,6 +198,87 @@ public class DiagnosticsServiceTests
         });
 
         await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task SubmitFeedback_ScreenshotOnly_DoesNotAttachDiagnostics()
+    {
+        using var context = new TestDiagnosticsContext();
+        await using var service = context.CreateService();
+        service.SetScreen("/settings");
+        service.Breadcrumb("secret.action.before.screenshot");
+        service.LogError("Test.Error", new InvalidOperationException("boom-secret"));
+        await service.FlushAsync();
+
+        var record = await service.SubmitFeedbackAsync(new FeedbackDraft
+        {
+            Message = "screenshot only",
+            Consent = true,
+            AttachDiagnostics = false,
+            Screenshots = new List<ScreenshotAttachment>
+            {
+                new() { FileName = "screen.png", ContentType = "image/png", Content = TestDiagnosticsContext.CreatePng(extraBytes: 16) }
+            }
+        });
+
+        record.DiagnosticsAttached.Should().BeFalse();
+        var attachment = await service.GetFeedbackAttachmentAsync(record);
+        attachment.Should().NotBeNullOrEmpty();
+        attachment.Should().NotContain("secret.action");
+        attachment.Should().NotContain("boom-secret");
+        attachment.Should().NotContain("preview");
+        attachment.Should().NotContain("breadcrumbs");
+        attachment.Should().NotContain("recentErrors");
+        attachment.Should().NotContain("recentLogs");
+        attachment.Should().Contain("\"screenshotCount\": 1");
+    }
+
+    [Fact]
+    public async Task Disabled_BreadcrumbAndAttachDiagnostics_AreIgnored()
+    {
+        using var context = new TestDiagnosticsContext();
+        context.Options.Enabled = false;
+        await using var service = context.CreateService();
+        service.Breadcrumb("should.not.accumulate");
+
+        var preview = await service.BuildAttachmentPreviewAsync();
+        preview.BreadcrumbCount.Should().Be(0);
+
+        var record = await service.SubmitFeedbackAsync(new FeedbackDraft
+        {
+            Message = "disabled diagnostics",
+            Consent = true,
+            AttachDiagnostics = true
+        });
+
+        record.DiagnosticsAttached.Should().BeFalse();
+        record.AttachmentPath.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task LogFatal_WritesSingleMainLogRecordAndCrashFile()
+    {
+        using var context = new TestDiagnosticsContext();
+        await using var service = context.CreateService();
+
+        service.LogFatal("Test.Fatal", new InvalidOperationException("fatal-once"));
+        await service.FlushAsync();
+        // WriteCritical is fire-and-forget from LogFatal; poll briefly for the files.
+        for (var i = 0; i < 50; i++)
+        {
+            var crashes = await service.GetRecentErrorsAsync(10);
+            if (Directory.GetFiles(context.Options.LogsDirectory, "crash-*.json").Length > 0 &&
+                (await service.GetRecentLogsAsync(10)).Any(r => r.Level == "Fatal"))
+            {
+                break;
+            }
+
+            await Task.Delay(50);
+        }
+
+        var logs = await service.GetRecentLogsAsync(50);
+        logs.Count(r => r.Level == "Fatal" && r.Event == "Test.Fatal").Should().Be(1);
+        Directory.GetFiles(context.Options.LogsDirectory, "crash-*.json").Should().ContainSingle();
     }
 
     [Fact]

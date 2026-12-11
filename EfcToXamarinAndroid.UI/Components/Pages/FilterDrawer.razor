@@ -93,9 +93,13 @@
     private string? GlobalSearch { get; set; }
     private bool ShowDuplicates { get; set; }
 
+    private bool _wasOpen;
+
     protected override void OnParametersSet()
     {
-        if (Open)
+        // Sync only on the closed -> open transition so parent re-renders do not
+        // discard edits the user is currently making in the drawer.
+        if (Open && !_wasOpen)
         {
             // Синхронизируем локальное состояние с текущими активными фильтрами из VM
             DateRange = VM.ActiveDateRange;
@@ -107,6 +111,8 @@
             GlobalSearch = VM.ActiveGlobalSearch;
             ShowDuplicates = VM.ActiveShowDuplicates;
         }
+
+        _wasOpen = Open;
     }
 
     private Task<IEnumerable<string>> SearchDescriptions(string value, CancellationToken token)

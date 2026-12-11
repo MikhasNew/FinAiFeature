@@ -20,8 +20,10 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         public bool AttachDiagnosticsByDefault { get; set; } = true;
 
         public PrivacyMode ToPrivacyMode() =>
-            string.Equals(PrivacyMode, "strict", StringComparison.OrdinalIgnoreCase)
-                ? EfcToXamarinAndroid.Core.Diagnostics.PrivacyMode.Strict
-                : EfcToXamarinAndroid.Core.Diagnostics.PrivacyMode.Diagnostic;
+            // Fail safe: only an explicit "diagnostic" opts into the looser mode.
+            // Unknown/empty values fall back to Strict instead of leaking financial fields.
+            string.Equals(PrivacyMode, "diagnostic", StringComparison.OrdinalIgnoreCase)
+                ? EfcToXamarinAndroid.Core.Diagnostics.PrivacyMode.Diagnostic
+                : EfcToXamarinAndroid.Core.Diagnostics.PrivacyMode.Strict;
     }
 }
