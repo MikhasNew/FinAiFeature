@@ -1,0 +1,6 @@
+{"id":"by-json-string-total","kind":"by-json","raw":"{\"success\":true,\"totalSum\":\"1 500,50\",\"shopName\":\"TEST SHOP\",\"date\":\"12.10.2025 14:32\"}","expected":{"totalSum":1500.50,"shopName":"TEST SHOP","date":"2025-10-12T14:32:00","fn":null,"fd":null,"fp":null}}
+{"id":"by-json-numeric-total","kind":"by-json","raw":"{\"success\":true,\"totalSum\":150.5,\"shopName\":\"TEST SHOP 2\",\"date\":\"2025-10-12T14:32:00\"}","expected":{"totalSum":150.5,"shopName":"TEST SHOP 2","date":"2025-10-12T14:32:00","fn":null,"fd":null,"fp":null}}
+{"id":"ikassa-url-query","kind":"ikassa-url","raw":"https://ikassa.example/receipt/ABC123?lang=ru","expected":{"totalSum":null,"shopName":null,"date":null,"fn":null,"fd":null,"fp":null}}
+{"id":"fns-no-seconds-comma-sum","kind":"fns","raw":"t=20251012T1432&s=173,00&fn=1234567890&i=4567&fp=987654321&n=1","expected":{"totalSum":173.00,"shopName":null,"date":"2025-10-12T14:32:00","fn":"1234567890","fd":"4567","fp":"987654321"}}
+{"id":"fns-with-seconds","kind":"fns","raw":"t=20251012T143205&s=173.00&fn=1234567890&i=4567&fp=987654321&n=1","expected":{"totalSum":173.00,"shopName":null,"date":"2025-10-12T14:32:05","fn":"1234567890","fd":"4567","fp":"987654321"}}
+{"id":"hex-24","kind":"hex","raw":"0123456789abcdef01234567","expected":{"totalSum":null,"shopName":null,"date":null,"fn":null,"fd":null,"fp":null}}
