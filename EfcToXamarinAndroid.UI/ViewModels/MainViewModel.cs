@@ -165,6 +165,12 @@ namespace EfcToXamarinAndroid.Core.ViewModels
             await RefreshData();
         }
 
+        /// <summary>Web server-local debug label + honest refresh reporting (W2-22).</summary>
+        public bool SmsAvailable => _smsProcessingService.SmsAvailable;
+        public bool IsWebDebugHost => !_smsProcessingService.SmsAvailable;
+        public int LastSmsProcessedCount => _smsProcessingService.LastProcessedCount;
+        public bool SmsPermissionDenied => SmsAvailable && !_smsProcessingService.LastPermissionsGranted;
+
         public async Task<bool> CheckPermissionsAsync()
         {
             return await _smsProcessingService.CheckPermissionsAsync();

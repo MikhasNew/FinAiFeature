@@ -20,6 +20,15 @@ public interface ISmsProcessingService
     /// <summary>Обрабатывает все существующие SMS из хранилища.</summary>
     Task ProcessSmsDataAsync();
 
+    /// <summary>False on hosts without SMS access (Web server-local debug).</summary>
+    bool SmsAvailable { get; }
+
+    /// <summary>Items added by the last ProcessSmsDataAsync run.</summary>
+    int LastProcessedCount { get; }
+
+    /// <summary>Result of the most recent permission check.</summary>
+    bool LastPermissionsGranted { get; }
+
     /// <summary>Проверяет и запрашивает необходимые разрешения платформы.</summary>
     Task<bool> CheckPermissionsAsync();
 

@@ -200,6 +200,7 @@
         Config.Diagnostics ??= new EfcToXamarinAndroid.Core.Diagnostics.DiagnosticsSettings();
         Diagnostics.UpdateSettings(Config.Diagnostics);
         ConfigurationManager.ConfigManager.Save();
+        Snackbar.Add("Настройки сохранены", Severity.Success);
     }
 
     private void SaveDiagnostics()

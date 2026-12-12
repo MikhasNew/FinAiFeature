@@ -82,6 +82,10 @@ public class ItemOperationsService : IItemOperationsService
             ["learnSmsType"] = learnSmsOperationType
         });
 
+        // Create-dialog validation (W2-22): no zero-sum typed items on create.
+        if (id == 0 && item.Sum <= 0)
+            throw new ArgumentException("Сумма должна быть больше нуля.", nameof(item));
+
         var existingItem = id == 0 ? null : await DatesRepositorio.GetDataItem(id);
         if (learnSmsOperationType &&
             existingItem?.OperacionTyp == OperacionTyps.UNREACHABLE &&

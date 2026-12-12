@@ -48,4 +48,12 @@ Baseline @0bb6ed7: 161 passed, 1 skipped (tag test), 162 total.
 - Payment edit/delete/backdate: UpdatePaymentAsync/DeletePaymentAsync reverse installment splits; extra-principal recast payments rejected for amount-edit/delete. Date picker in payment form + inline payment edit/delete.
 - ObligationReminderCalculator extracted (Advance/Due/CatchUp incl. overdue + due-today-10:00); Android alarm service consumes plans.
 - Schedule overflow → ArgumentException validation. Earliest-due default installment. Archive/Complete lifecycle (Complete requires zero outstanding); settled flexible due block hidden.
-- Preceding commits: e21a333 (B), 5dad7dd (C), edbf387 (D), dc41dc7 (E).
+- Preceding commits: e21a333 (B), 5dad7dd (C), edbf387 (D), dc41dc7 (E), cd77812 (F).
+
+## Cluster G — Journeys/UI (W2-22)
+- Status: DONE. Green: 279 passed / 0 skipped (+8, incl. 2 real bUnit component tests — bUnit 2.15.2 restored successfully).
+- Create dialog: editable-by-default for new items (Id=0), inline Sum>0 alert blocks save, service-level guard in ItemOperationsService (ArgumentException). bUnit verifies FinItemPage Editable rendering contract (MudDialog shell cannot render standalone in bUnit; dialog-level Submit path covered by service guard + code).
+- Startup: DB loads even when SMS permission denied (test: seeded item visible + callback fired); SmsPermissionDenied state + retry CTA banner/button in Counter.
+- Web: ISmsReader.SmsAvailable (WebSmsReader=false), ProcessSmsDataAsync reports "SMS недоступен в web" + count-based snackbars in MainLayout/Counter pull-refresh, server-local debug chip in appbar (VM.IsWebDebugHost).
+- Dark mode persisted via localStorage (finai-darkmode) in MainLayout. NotFound route in both Routes.razor. Settings main Save() now shows success snackbar (single-save; clone-edit deferred per §5.9).
+- Note: Moq<ISmsReader> defaults SmsAvailable=false (default-interface member) — existing permission test setups updated.

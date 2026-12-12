@@ -24,6 +24,10 @@
             </MudAppBar>
         </TitleContent>
         <DialogContent>
+            @if (_sumError)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">Сумма должна быть больше нуля.</MudAlert>
+            }
             <FinItemPage Item="@_editItem" VM="@VM" Editable="@IsEditanle" />
 
             @if (_receipt != null)
@@ -79,8 +83,19 @@
     private bool _isLoading = false;
     private string? _pendingQrCode; // Сохраняем QR-код, если не удалось загрузить
 
+    private bool _sumError;
+
     private async Task Submit()
     {
+        // Inline validation (W2-22): never save a zero-sum new operation.
+        _sumError = _editItem != null && Item.Id == 0 && _editItem.Sum <= 0;
+        if (_sumError)
+        {
+            Snackbar.Add("Сумма должна быть больше нуля.", Severity.Error);
+            StateHasChanged();
+            return;
+        }
+
         var learnSmsOperationType = false;
         if (Item.OperationType == OperacionTyps.UNREACHABLE &&
             _editItem.OperationType != OperacionTyps.UNREACHABLE &&
@@ -230,7 +245,10 @@
     protected override async Task OnInitializedAsync()
     {
         await base.OnInitializedAsync();
-        
+
+        // Create dialog opens EDITABLE by default (W2-22); existing items open read-only.
+        IsEditanle = Item == null || Item.Id == 0;
+
         if (Item != null)
         {
             // Создаем клон для редактирования

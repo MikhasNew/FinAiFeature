@@ -13,6 +13,7 @@ namespace EfcToXamarinAndroid.UI.Services
 {
     public class WebSmsReader : ISmsReader
     {
+        public bool SmsAvailable => false;
         public event EventHandler<Sms>? SmsReceived;
         public Task<List<Sms>> GetAllSmsAsync(List<BankConfiguration> addressFilter) => Task.FromResult(new List<Sms>());
         public void StartListening(List<BankConfiguration> addressFilter) { }

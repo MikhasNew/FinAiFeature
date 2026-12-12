@@ -8,6 +8,9 @@ namespace EfcToXamarinAndroid.Core.Services
 {
 	public interface ISmsReader
 	{
+		/// <summary>False on hosts without SMS access (Web debug host) — honest refresh reporting (W2-22).</summary>
+		bool SmsAvailable => true;
+
 		event EventHandler<Sms> SmsReceived;
 
 		Task<List<Sms>> GetAllSmsAsync(List<BankConfiguration> addressFilter);

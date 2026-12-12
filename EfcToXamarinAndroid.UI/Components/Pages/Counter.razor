@@ -16,6 +16,14 @@
 
 <div class="page-layout">
 
+    @if (VM.SmsPermissionDenied)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="ma-3" ContentAlignment="HorizontalAlignment.Left">
+            Нет доступа к SMS: существующие данные загружены, новые SMS не читаются.
+            <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="ml-3" OnClick="@RetrySmsPermission">Повторить</MudButton>
+        </MudAlert>
+    }
+
     @* --- СЛОЙ 1: Статистика (Закреплена сзади) --- *@
     <div class="backdrop-header">
         <MudCarousel Class="stats-carousel"
@@ -786,6 +794,12 @@
         }
     }
 
+    private async Task RetrySmsPermission()
+    {
+        await VM.ProcessSmsDataAsync();
+        StateHasChanged();
+    }
+
     [JSInvokable]
     public async Task RefreshTransactionsFromPull()
     {
@@ -798,7 +812,12 @@
             }
 
             await InvokeAsync(StateHasChanged);
-            Snackbar.Add("Источники транзакций обновлены", Severity.Success);
+            if (!VM.SmsAvailable)
+                Snackbar.Add("SMS недоступен в web (server-local debug). Показаны данные из БД.", Severity.Warning);
+            else if (VM.SmsPermissionDenied)
+                Snackbar.Add("Нет доступа к SMS — разрешите доступ в настройках.", Severity.Warning);
+            else
+                Snackbar.Add($"Источники транзакций обновлены: добавлено {VM.LastSmsProcessedCount}", Severity.Success);
         }
         catch (Exception ex)
         {

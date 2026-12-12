@@ -115,6 +115,7 @@ public class SmsProcessingServiceTests
     public async Task ProcessSmsData_ShouldNotReadSmsWhenPermissionDenied()
     {
         var smsReader = new Mock<ISmsReader>();
+        smsReader.SetupGet(x => x.SmsAvailable).Returns(true);
         var permission = new Mock<IPermissionService>();
         var dataService = new Mock<IDataService>();
         var uiService = new Mock<IUIService>();

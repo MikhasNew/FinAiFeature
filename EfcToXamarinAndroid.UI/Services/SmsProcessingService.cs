@@ -23,6 +23,15 @@ public class SmsProcessingService : ISmsProcessingService
     private bool _initialized;
     private bool _listening;
 
+    /// <summary>False on hosts without SMS (Web debug) — drives honest refresh reporting (W2-22).</summary>
+    public bool SmsAvailable => _smsReader.SmsAvailable;
+
+    /// <summary>Items actually added by the last ProcessSmsDataAsync run (count-based reporting).</summary>
+    public int LastProcessedCount { get; private set; }
+
+    /// <summary>Result of the most recent permission check (startup recovery CTA, W2-22).</summary>
+    public bool LastPermissionsGranted { get; private set; }
+
     public SmsProcessingService(
         ISmsReader smsReader,
         IPermissionService permissionService,
@@ -70,6 +79,7 @@ public class SmsProcessingService : ISmsProcessingService
 
             // Запрашиваем разрешения уровня платформы
             var permissionsGranted = await CheckPermissionsAsync();
+            LastPermissionsGranted = permissionsGranted;
 
             // Инициализация БД и загрузка данных — even when SMS permission is denied (W2-22)
             await DatesRepositorio.SetDatasFromDB();
@@ -135,6 +145,17 @@ public class SmsProcessingService : ISmsProcessingService
 
     public async Task ProcessSmsDataAsync()
     {
+        LastProcessedCount = 0;
+        if (!SmsAvailable)
+        {
+            // Web/host without SMS: report honestly instead of a false success (W2-22).
+            await _uiService.ShowToastAsync("SMS недоступен в web (server-local debug режим). Данные из БД обновлены.");
+            await DatesRepositorio.SetDatasFromDB();
+            if (_refreshDataCallback != null)
+                await _refreshDataCallback();
+            return;
+        }
+
         if (!await CheckPermissionsAsync())
         {
             await _uiService.ShowToastAsync("Разрешение на чтение SMS не предоставлено");
@@ -159,6 +180,10 @@ public class SmsProcessingService : ISmsProcessingService
                 {
                     _logger?.LogWarning("Sms.AddFailed", "Failed to persist parsed SMS items");
                     await _uiService.ShowToastAsync("Не удалось сохранить данные из SMS в базу.");
+                }
+                else
+                {
+                    LastProcessedCount = DatesRepositorio.NewDataItems?.Count ?? 0;
                 }
             }
 
