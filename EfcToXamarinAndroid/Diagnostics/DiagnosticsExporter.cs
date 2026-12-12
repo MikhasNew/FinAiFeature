@@ -264,6 +264,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                     CompressionLevel.Optimal,
                     includeBaseDirectory: false);
 
+                PruneOldExports(options);
                 return zipPath;
             }
             finally
@@ -280,6 +281,24 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                     // Best effort.
                 }
             }
+        }
+
+        /// <summary>Keeps only the newest MaxExportFiles export ZIPs (tier-3 retention cap).</summary>
+        private static void PruneOldExports(DiagnosticsOptions options)
+        {
+            try
+            {
+                var max = Math.Max(1, options.MaxExportFiles);
+                var exports = new DirectoryInfo(options.ExportsDirectory)
+                    .GetFiles("diagnostics-*.zip")
+                    .OrderByDescending(f => f.LastWriteTimeUtc)
+                    .ToList();
+                foreach (var file in exports.Skip(max))
+                {
+                    try { file.Delete(); } catch { }
+                }
+            }
+            catch { /* best effort */ }
         }
 
         private const string CorruptLinePlaceholder = "{\"level\":\"Warning\",\"message\":\"[redacted]\"}";

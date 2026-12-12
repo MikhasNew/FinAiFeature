@@ -35,6 +35,12 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
         /// <summary>Maximum number of log segment files kept on disk.</summary>
         public int MaxLogFiles { get; set; } = 7;
 
+        /// <summary>Maximum number of crash files kept on disk (tier-3 retention cap).</summary>
+        public int MaxCrashFiles { get; set; } = 20;
+
+        /// <summary>Maximum number of diagnostic export ZIPs kept on disk (tier-3 retention cap).</summary>
+        public int MaxExportFiles { get; set; } = 5;
+
         /// <summary>Log files older than this are deleted during rotation.</summary>
         public int RetentionDays { get; set; } = 14;
 

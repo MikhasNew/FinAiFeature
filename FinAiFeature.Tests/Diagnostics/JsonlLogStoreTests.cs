@@ -85,6 +85,28 @@ public class JsonlLogStoreTests
     }
 
     [Fact]
+    public async Task WriteCriticalAsync_CrashFilesCappedAtMaxCrashFiles()
+    {
+        using var context = new TestDiagnosticsContext();
+        context.Options.MaxCrashFiles = 3;
+        await using var store = new JsonlLogStore(context.Options, new Redactor(context.Options.PrivacyMode));
+
+        for (var i = 0; i < 6; i++)
+        {
+            await store.WriteCriticalAsync(new LogRecord
+            {
+                Level = "Fatal",
+                Event = "App.Crashed",
+                Message = "crash " + i,
+                SessionId = "session-cap"
+            });
+        }
+
+        Directory.GetFiles(context.Options.LogsDirectory, "crash-*.json")
+            .Should().HaveCount(3, "crash files are capped (tier-3 retention)");
+    }
+
+    [Fact]
     public async Task ClearAsync_RemovesLogFiles()
     {
         using var context = new TestDiagnosticsContext();

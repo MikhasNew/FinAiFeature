@@ -100,6 +100,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                         .ConfigureAwait(false);
 
                     await AppendCoreAsync(record, cancellationToken).ConfigureAwait(false);
+                    CleanupOldFiles();
                 }
                 finally
                 {
@@ -420,12 +421,18 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                     TryDelete(logFiles[index]);
                 }
 
-                foreach (var crashFile in directory.GetFiles("crash-*.json"))
+                var crashes = directory.GetFiles("crash-*.json")
+                    .OrderByDescending(file => file.LastWriteTimeUtc)
+                    .ToList();
+                var maxCrashes = Math.Max(1, _options.MaxCrashFiles);
+                for (var index = 0; index < crashes.Count; index++)
                 {
-                    if (crashFile.LastWriteTimeUtc < cutoff)
+                    if (index < maxCrashes && crashes[index].LastWriteTimeUtc >= cutoff)
                     {
-                        TryDelete(crashFile);
+                        continue;
                     }
+
+                    TryDelete(crashes[index]);
                 }
             }
             catch
