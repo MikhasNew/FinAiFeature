@@ -18,6 +18,7 @@ namespace EfcToXamarinAndroid.Core.Services
         private readonly AppConfiguration _configuration;
         private readonly ReceiptParser _receiptParser;
         private readonly HttpClient _httpClient;
+        private readonly System.Net.Http.IHttpClientFactory? _httpClientFactory;
         private readonly IAppLogger? _logger;
 
         public QrCodeService(AppConfiguration configuration, ReceiptParser receiptParser, IAppLogger? logger = null)
@@ -35,6 +36,19 @@ namespace EfcToXamarinAndroid.Core.Services
             if (!_httpClient.DefaultRequestHeaders.Contains("User-Agent"))
                 _httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
         }
+
+        /// <summary>Factory-based ctor (tier-3): per-call clients, per-request headers.</summary>
+        public QrCodeService(AppConfiguration configuration, ReceiptParser receiptParser, System.Net.Http.IHttpClientFactory? httpClientFactory, IAppLogger? logger = null)
+        {
+            _configuration = configuration;
+            _receiptParser = receiptParser;
+            _logger = logger;
+            _httpClientFactory = httpClientFactory;
+            _httpClient = CreateDefaultHttpClient(); // fallback when factory is null
+        }
+
+        private HttpClient CreateClient()
+            => _httpClientFactory?.CreateClient("FinAiQr") ?? _httpClient;
 
         private static HttpClient CreateDefaultHttpClient()
         {
@@ -60,7 +74,11 @@ namespace EfcToXamarinAndroid.Core.Services
             HttpResponseMessage response;
             try
             {
-                response = await _httpClient.GetAsync(url);
+                var client = CreateClient();
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                if (!client.DefaultRequestHeaders.Contains("User-Agent"))
+                    request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+                response = await client.SendAsync(request);
             }
             catch (Exception ex)
             {
@@ -247,17 +265,6 @@ namespace EfcToXamarinAndroid.Core.Services
         {
             try
             {
-                if (apiConfig.Headers != null)
-                {
-                    foreach (var header in apiConfig.Headers)
-                    {
-                        if (!_httpClient.DefaultRequestHeaders.Contains(header.Key))
-                        {
-                            _httpClient.DefaultRequestHeaders.Add(header.Key, header.Value);
-                        }
-                    }
-                }
-
                 var requestParams = new Dictionary<string, string>();
                 foreach (var mapping in apiConfig.ParameterMapping)
                 {
@@ -271,13 +278,28 @@ namespace EfcToXamarinAndroid.Core.Services
                 }
 
                 HttpResponseMessage response;
+                var client = CreateClient();
+
+                // Per-request headers (tier-3): never mutate shared client defaults.
+                HttpRequestMessage BuildRequest(HttpMethod method, string url, HttpContent? content)
+                {
+                    var request = new HttpRequestMessage(method, url) { Content = content };
+                    if (!client.DefaultRequestHeaders.Contains("User-Agent"))
+                        request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+                    if (apiConfig.Headers != null)
+                    {
+                        foreach (var header in apiConfig.Headers)
+                            request.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                    }
+                    return request;
+                }
 
                 if (apiConfig.Method.Equals("GET", StringComparison.OrdinalIgnoreCase))
                 {
-                    var queryString = string.Join("&", 
+                    var queryString = string.Join("&",
                         requestParams.Select(kvp => $"{Uri.EscapeDataString(kvp.Key)}={Uri.EscapeDataString(kvp.Value)}"));
                     var url = apiConfig.Url + (apiConfig.Url.Contains("?") ? "&" : "?") + queryString;
-                    response = await _httpClient.GetAsync(url);
+                    response = await client.SendAsync(BuildRequest(HttpMethod.Get, url, null));
                 }
                 else
                 {
@@ -296,7 +318,7 @@ namespace EfcToXamarinAndroid.Core.Services
                         }
                     }
 
-                    response = await _httpClient.PostAsync(apiConfig.Url, content);
+                    response = await client.SendAsync(BuildRequest(HttpMethod.Post, apiConfig.Url, content));
                 }
 
                 response.EnsureSuccessStatusCode();

@@ -50,6 +50,7 @@ namespace EfcToXamarinAndroid.UI.Services
             RegFactory<IQrCodeService>(sp => new QrCodeService(
                 config,
                 sp.GetRequiredService<ReceiptParser>(),
+                sp.GetService<System.Net.Http.IHttpClientFactory>(),
                 sp.GetService<IAppLogger>()));
             Reg<ObligationService, ObligationService>();
             Reg<IObligationReminderService, NoOpObligationReminderService>();
