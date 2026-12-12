@@ -22,23 +22,12 @@ builder.Services.AddRazorComponents()
 
 builder.Services.AddMudServices();
 
-// Core Services
-builder.Services.AddScoped<IDataService, DataService>();
-builder.Services.AddScoped<MainViewModel>();
-
-
-// Web Stubs
+// Web Stubs (platform services; shared graph via AddFinAiSharedServices below)
 builder.Services.AddSingleton<ISmsReader, WebSmsReader>();
 builder.Services.AddScoped<IFileService, WebFileService>();
 builder.Services.AddScoped<IScreenshotPicker, WebScreenshotPicker>();
 builder.Services.AddScoped<IUIService, WebUIService>();
-builder.Services.AddScoped<IQrCodeService, QrCodeService>();
-builder.Services.AddSingleton<EfcToXamarinAndroid.UI.Services.ObligationService>();
-builder.Services.AddSingleton<EfcToXamarinAndroid.UI.Services.IObligationReminderService, EfcToXamarinAndroid.UI.Services.NoOpObligationReminderService>();
 builder.Services.AddSingleton<IPermissionService, WebPermissionService>();
-
-// Email & Receipt Services
-builder.Services.AddSingleton(provider => EfcToXamarinAndroid.Core.Configs.ManagerCore.ConfigurationManager.ConfigManager.BankConfigurationFromJson);
 
 // Local-only structured diagnostics shared by the web host and the Razor UI.
 var diagnosticsPaths = new WebAppStoragePaths(Path.Combine(
@@ -63,15 +52,11 @@ builder.Services.AddSingleton(diagnostics);
 builder.Services.AddSingleton<IAppLogger>(diagnostics);
 builder.Services.AddSingleton<IDiagnosticsFileSharer, NoOpDiagnosticsFileSharer>();
 builder.Logging.AddProvider(new DiagnosticsLoggerProvider(diagnostics, diagnosticsOptions));
-// Assuming ReceiptParser needs a list of ReceiptConfigurations which is inside AppConfiguration now
-builder.Services.AddScoped<EfcToXamarinAndroid.Core.Parsers.ReceiptParser>(provider => 
-{
-    var config = provider.GetRequiredService<EfcToXamarinAndroid.Core.Configs.ManagerCore.AppConfiguration>();
-    return new EfcToXamarinAndroid.Core.Parsers.ReceiptParser(config.ReceiptConfigurations);
-});
-builder.Services.AddScoped<EfcToXamarinAndroid.Core.Services.ReceiptProcessor>();
-builder.Services.AddScoped<IEmailService, EmailService>();
-builder.Services.AddScoped<OAuthService>();
+
+// Shared service graph (W2-23): identical registrations to the MAUI host.
+builder.Services.AddFinAiSharedServices(
+    EfcToXamarinAndroid.UI.Services.FinAiHostLifetime.Scoped,
+    EfcToXamarinAndroid.Core.Configs.ManagerCore.ConfigurationManager.ConfigManager.BankConfigurationFromJson);
 
 // Seed Mock Data for Debugging
 // EfcToXamarinAndroid.UI.Services.MockDataHelper.SeedMockData();

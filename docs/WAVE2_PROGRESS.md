@@ -57,3 +57,8 @@ Baseline @0bb6ed7: 161 passed, 1 skipped (tag test), 162 total.
 - Web: ISmsReader.SmsAvailable (WebSmsReader=false), ProcessSmsDataAsync reports "SMS недоступен в web" + count-based snackbars in MainLayout/Counter pull-refresh, server-local debug chip in appbar (VM.IsWebDebugHost).
 - Dark mode persisted via localStorage (finai-darkmode) in MainLayout. NotFound route in both Routes.razor. Settings main Save() now shows success snackbar (single-save; clone-edit deferred per §5.9).
 - Note: Moq<ISmsReader> defaults SmsAvailable=false (default-interface member) — existing permission test setups updated.
+- Commit: c730f7b (cluster G). WebDebugger + MAUI Debug build OK.
+
+## Cluster H — Host parity (W2-23)
+- Status: DONE. Green: 281 passed / 0 skipped (+2).
+- Shared FinAiServiceRegistration.AddFinAiSharedServices (Singleton|Scoped) in UI project; both MauiProgram.cs and WebDebugger/Program.cs refactored to it; platform reminder registered after shared NoOp in MAUI. Smoke test resolves every @inject type under both profiles (platform fakes + allow-list documented in test summary).

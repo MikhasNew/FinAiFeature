@@ -33,10 +33,6 @@ namespace MauiAppWithMudBlazor
             builder.Services.AddMauiBlazorWebView();
             builder.Services.AddMudServices();
             var config = EfcToXamarinAndroid.Core.Configs.ManagerCore.ConfigurationManager.ConfigManager.BankConfigurationFromJson;
-            builder.Services.AddSingleton(config);
-            builder.Services.AddSingleton<EfcToXamarinAndroid.Core.Parsers.ReceiptParser>(new EfcToXamarinAndroid.Core.Parsers.ReceiptParser(config.ReceiptConfigurations));
-            builder.Services.AddSingleton<IQrCodeService, QrCodeService>();
-            builder.Services.AddSingleton<EfcToXamarinAndroid.UI.Services.ObligationService>();
 
             // Local-only structured diagnostics: logs, crash files, feedback and exports.
             var diagnosticsPaths = new MauiAppStoragePaths();
@@ -57,12 +53,13 @@ namespace MauiAppWithMudBlazor
             builder.Services.AddSingleton<IAppLogger>(diagnostics);
             builder.Services.AddSingleton<IDiagnosticsFileSharer, MauiDiagnosticsFileSharer>();
             builder.Logging.AddProvider(new DiagnosticsLoggerProvider(diagnostics, diagnosticsOptions));
+            // Shared service graph (W2-23): identical registrations to the Web host.
+            EfcToXamarinAndroid.UI.Services.FinAiServiceRegistration.AddFinAiSharedServices(
+                builder.Services, EfcToXamarinAndroid.UI.Services.FinAiHostLifetime.Singleton, config);
 #if ANDROID
+            // Platform reminder registered AFTER the shared NoOp default → wins.
             builder.Services.AddSingleton<EfcToXamarinAndroid.UI.Services.IObligationReminderService,
                 MauiAppWithMudBlazor.Platforms.Android.Services.AndroidObligationReminderService>();
-#else
-            builder.Services.AddSingleton<EfcToXamarinAndroid.UI.Services.IObligationReminderService,
-                EfcToXamarinAndroid.UI.Services.NoOpObligationReminderService>();
 #endif
 
             // Load Google OAuth secrets
@@ -77,20 +74,12 @@ namespace MauiAppWithMudBlazor
                 Console.WriteLine($"[MauiProgram] Failed to load google_secrets.json: {ex.Message}");
             }
 
-            // Email & Receipt Services
-            builder.Services.AddSingleton<OAuthService>();
-            builder.Services.AddSingleton<ReceiptProcessor>();
-            builder.Services.AddSingleton<IEmailService, EmailService>();
             builder.Services.AddSingleton<IWebBrowserAuthenticator, MauiWebBrowserAuthenticator>();
 
 #if DEBUG
             builder.Services.AddBlazorWebViewDeveloperTools();
             builder.Logging.AddDebug();
 #endif
-
-            // DI: Core services as Singletons (compatible with MainViewModel)
-            builder.Services.AddSingleton<IDataService, DataService>();
-            builder.Services.AddSingleton<EfcToXamarinAndroid.Core.ViewModels.MainViewModel>();
 
             // Platform-specific ISmsReader
 #if ANDROID
