@@ -18,7 +18,6 @@ namespace EfcToXamarinAndroid.Core.Services
         private readonly AppConfiguration _configuration;
         private readonly ReceiptParser _receiptParser;
         private readonly HttpClient _httpClient;
-        private readonly System.Net.Http.IHttpClientFactory? _httpClientFactory;
         private readonly IAppLogger? _logger;
 
         public QrCodeService(AppConfiguration configuration, ReceiptParser receiptParser, IAppLogger? logger = null)
@@ -37,18 +36,12 @@ namespace EfcToXamarinAndroid.Core.Services
                 _httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
         }
 
-        /// <summary>Factory-based ctor (tier-3): per-call clients, per-request headers.</summary>
-        public QrCodeService(AppConfiguration configuration, ReceiptParser receiptParser, System.Net.Http.IHttpClientFactory? httpClientFactory, IAppLogger? logger = null)
-        {
-            _configuration = configuration;
-            _receiptParser = receiptParser;
-            _logger = logger;
-            _httpClientFactory = httpClientFactory;
-            _httpClient = CreateDefaultHttpClient(); // fallback when factory is null
-        }
-
+        // NOTE: no IHttpClientFactory here — Microsoft.Extensions.Http assembly is not
+        // bundled into the MAUI Release APK, and resolving it at startup crashed the
+        // first Blazor render (black screen, 2026-12-12). Per-request headers below
+        // give the same leak-freedom with a plain HttpClient.
         private HttpClient CreateClient()
-            => _httpClientFactory?.CreateClient("FinAiQr") ?? _httpClient;
+            => _httpClient;
 
         private static HttpClient CreateDefaultHttpClient()
         {

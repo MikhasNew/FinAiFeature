@@ -27,12 +27,10 @@ public class Tier3QrTests
     public async Task ApiHeaders_ArePerRequest_NotLeakedToSharedClient()
     {
         var handler = new CapturingHandler();
-        var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler));
 
         var config = new AppConfiguration();
         var parser = new ReceiptParser(new List<ReceiptConfiguration>());
-        var service = new QrCodeService(config, parser, factory.Object);
+        var service = new QrCodeService(config, parser, new HttpClient(handler));
 
         ReceiptConfiguration MakeConfig(bool withHeader) => new()
         {
