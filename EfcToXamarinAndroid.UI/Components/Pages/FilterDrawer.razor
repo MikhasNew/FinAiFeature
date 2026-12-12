@@ -2,6 +2,7 @@
 @using EfcToXamarinAndroid.Core
 @using EfcToXamarinAndroid.Core.ViewModels
 @inject MainViewModel VM
+@inject IJSRuntime JS
 
 <div class="filter-drawer-content">
     <div class="filter-drawer-header">
@@ -11,7 +12,7 @@
     </div>
 
     <div class="filter-drawer-fields">
-        <MudTextField T="string" Label="Глобальный поиск"
+        <MudTextField @ref="_firstField" T="string" Label="Глобальный поиск"
                       @bind-Value="GlobalSearch"
                       Placeholder="Описание, категория, тег..."
                       HelperText="Поиск по описанию, категории, тегу, отправителю, сумме и дате."
@@ -94,6 +95,36 @@
     private bool ShowDuplicates { get; set; }
 
     private bool _wasOpen;
+    private bool _wasOpenRendered;
+    private MudTextField<string>? _firstField;
+    private IJSObjectReference? _focusModule;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Basic focus trap (tier-3): focus the first field on open,
+        // restore the previously focused element on close.
+        if (Open && !_wasOpenRendered)
+        {
+            try
+            {
+                _focusModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/EfcToXamarinAndroid.UI/js/focusTrap.js");
+                await _focusModule.InvokeVoidAsync("rememberActive");
+            }
+            catch { /* JS unavailable (prerender/tests) — focus is best-effort */ }
+
+            if (_firstField != null)
+            {
+                try { await _firstField.FocusAsync(); } catch { }
+            }
+        }
+        else if (!Open && _wasOpenRendered)
+        {
+            try { await (_focusModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/EfcToXamarinAndroid.UI/js/focusTrap.js")).InvokeVoidAsync("restoreActive"); }
+            catch { }
+        }
+
+        _wasOpenRendered = Open;
+    }
 
     protected override void OnParametersSet()
     {
