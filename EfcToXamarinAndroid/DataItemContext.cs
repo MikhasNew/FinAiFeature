@@ -74,7 +74,11 @@ namespace EfcToXamarinAndroid.Core
         }
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
-            optionsBuilder.UseSqlite($"Filename={DatabasePath}");
+            optionsBuilder
+                .UseSqlite($"Filename={DatabasePath}")
+                // Hand-written migrations (SQLite limits) lag the EF9 snapshot;
+                // schema healing in DatabaseMigrator owns convergence.
+                .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
         }
     }
 }
