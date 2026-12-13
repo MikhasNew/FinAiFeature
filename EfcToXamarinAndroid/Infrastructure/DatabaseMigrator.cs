@@ -35,6 +35,7 @@ namespace EfcToXamarinAndroid.Core.Infrastructure
             ("Receipts", "ShopInn", "TEXT NULL"),
             ("Receipts", "Address", "TEXT NULL"),
             ("DebtPayments", "TransactionId", "INTEGER NULL"),
+            ("DebtPayments", "ExtraPrincipal", "TEXT NOT NULL DEFAULT 0"),
         };
 
         private static readonly string[] ExpectedIndexes =

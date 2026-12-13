@@ -52,6 +52,7 @@
 | EF версии 8.0 (Core) vs 9.0 (хосты); ручная инжекция истории | Исправлено (Tier-3 unify 9.0). **[manual]** |
 | Pending model changes: снапшот отстаёт от модели (`HasPendingModelChanges=true` проверено) | Принято сознательно: ConfigureWarnings ignore + healing. **[новые]** `Migrator_OnFreshDb_CompletesWithoutPendingChangesException` |
 | Миграции только на одном пути; healing неполный (AddIndices/Debt) | Исправлено (единая точка + healing). **[есть]** `Migrator_EnsureCreatedDb_IsHealed`, `Migrator_LegacyCatsWithoutNewColumns_IsHealed`, `ObligationService_FirstTouchOnFreshDb_Works` |
+| Healing не добавлял `DebtPayments.ExtraPrincipal` (миграция помечалась применённой по TransactionId) → «no such column: d1.ExtraPrincipal» на странице обязательств (найдено в device-отчёте 2026-12-13) | Исправлено. **[есть]** `Migrator_DebtPaymentsWithoutExtraPrincipal_IsHealed` |
 | ErrorBoundary только вокруг Body; нет NotFound; recoverable ошибки как Fatal | Исправлено (NotFound + LogError). **[новые]** `Routes_BothHosts_DefineNotFound` (source-contract) |
 | Crash-файлы без лимита количества | Исправлено (Tier-3 cap). **[есть]** `WriteCriticalAsync_CrashFilesCappedAtMaxCrashFiles` |
 | Web export endpoints без аутентификации/loopback | Исправлено (loopback-only). **[manual]** — HTTP-хост |

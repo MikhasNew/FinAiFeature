@@ -371,6 +371,48 @@ public class DataLayerWave2Tests
         finally { TryDelete(path); }
     }
 
+    // Device feedback 2026-12-13: "no such column: d1.ExtraPrincipal" broke the
+    // Obligations page on upgraded DBs — healing added TransactionId (which also
+    // marked the link migration applied) but never ExtraPrincipal.
+    [Fact]
+    public async Task Migrator_DebtPaymentsWithoutExtraPrincipal_IsHealed()
+    {
+        var path = TempDb();
+        try
+        {
+            await using (var conn = await OpenRawAsync(path))
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = """
+                    CREATE TABLE Cats (Id INTEGER PRIMARY KEY AUTOINCREMENT, HashId INTEGER NOT NULL DEFAULT 0,
+                      OperacionTyp INTEGER NOT NULL DEFAULT 0, Balance REAL NOT NULL DEFAULT 0, Sum REAL NOT NULL DEFAULT 0,
+                      OldSum REAL NOT NULL DEFAULT 0, Karta INTEGER NOT NULL DEFAULT 0, Title TEXT, Descripton TEXT,
+                      MCC INTEGER NOT NULL DEFAULT 0, MccDeskription TEXT, Date TEXT NOT NULL DEFAULT '2026-01-01 00:00:00',
+                      IsParent INTEGER NOT NULL DEFAULT 0, ParentId INTEGER NOT NULL DEFAULT 0);
+                    CREATE TABLE DebtObligations (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT);
+                    CREATE TABLE DebtInstallments (Id INTEGER PRIMARY KEY AUTOINCREMENT, DebtObligationId INTEGER NOT NULL DEFAULT 0,
+                      Number INTEGER NOT NULL DEFAULT 0, DueDate TEXT NOT NULL DEFAULT '2026-01-01 00:00:00');
+                    CREATE TABLE DebtPayments (Id INTEGER PRIMARY KEY AUTOINCREMENT, DebtObligationId INTEGER NOT NULL DEFAULT 0,
+                      DebtInstallmentId INTEGER NULL, PaidAt TEXT NOT NULL DEFAULT '2026-01-01 00:00:00',
+                      Amount TEXT NOT NULL DEFAULT '0', PrincipalAmount TEXT NOT NULL DEFAULT '0',
+                      InterestAmount TEXT NOT NULL DEFAULT '0', Note TEXT);
+                    """;
+                await cmd.ExecuteNonQueryAsync();
+            }
+
+            await DatabaseMigrator.MigrateAsync(path);
+
+            await using var conn2 = await OpenRawAsync(path);
+            var cols = await ColumnsAsync(conn2, "DebtPayments");
+            cols.Should().Contain("ExtraPrincipal");
+            cols.Should().Contain("TransactionId");
+
+            await using var ctx = new DataItemContext(path);
+            (await ctx.DebtPayments.CountAsync()).Should().Be(0);
+        }
+        finally { TryDelete(path); }
+    }
+
     [Fact]
     public async Task Migrator_EnsureCreatedDb_IsHealed()
     {
