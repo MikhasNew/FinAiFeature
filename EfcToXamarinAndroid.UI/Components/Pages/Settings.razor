@@ -142,7 +142,6 @@
             <MudIcon Icon="@Icons.Material.Filled.MonitorHeart" Color="Color.Warning" />
             <MudText Typo="Typo.subtitle1" Style="font-weight: 600;">Диагностика и обратная связь</MudText>
             <MudSpacer />
-            <MudButton OnClick="SaveDiagnostics" Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small">Сохранить</MudButton>
         </div>
 
         <MudSwitch @bind-Value="Config.Diagnostics.Enabled" Label="Собирать локальные логи" Color="Color.Primary" Class="mb-2" />
@@ -201,14 +200,6 @@
         Diagnostics.UpdateSettings(Config.Diagnostics);
         ConfigurationManager.ConfigManager.Save();
         Snackbar.Add("Настройки сохранены", Severity.Success);
-    }
-
-    private void SaveDiagnostics()
-    {
-        Config.Diagnostics ??= new EfcToXamarinAndroid.Core.Diagnostics.DiagnosticsSettings();
-        Diagnostics.UpdateSettings(Config.Diagnostics);
-        ConfigurationManager.ConfigManager.Save();
-        Snackbar.Add("Настройки диагностики сохранены", Severity.Success);
     }
 
     private async Task OpenFeedbackAsync()

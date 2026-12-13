@@ -597,6 +597,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 Message = Truncate(message, _options.MaxMessageLength),
                 SessionId = SessionId,
                 CorrelationId = CurrentCorrelationId,
+                ParentCorrelationId = AmbientCorrelation.Value?.ParentId,
                 Screen = CurrentScreen,
                 Platform = _paths.Platform,
                 AppVersion = _paths.AppVersion,

@@ -76,7 +76,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                     try
                     {
                         var record = JsonSerializer.Deserialize<FeedbackRecord>(line, DiagnosticsJson.Compact);
-                        if (record != null)
+                        if (record != null && DiagnosticsOptions.IsSupportedSchemaVersion(record.Schema))
                         {
                             result.Add(record);
                         }

@@ -35,7 +35,16 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             _options = options ?? throw new ArgumentNullException(nameof(options));
             _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
 
-            Directory.CreateDirectory(_options.LogsDirectory);
+            try
+            {
+                Directory.CreateDirectory(_options.LogsDirectory);
+            }
+            catch
+            {
+                // Diagnostics must never throw into startup (e.g. LogsDirectory is a
+                // file or unwritable): the writer drops records until a later write
+                // succeeds, and reads simply find nothing.
+            }
 
             var capacity = Math.Max(1, _options.LogChannelCapacity);
             _channel = Channel.CreateBounded<LogRecord>(new BoundedChannelOptions(capacity)
@@ -173,7 +182,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                         var json = await File.ReadAllTextAsync(file.FullName, cancellationToken)
                             .ConfigureAwait(false);
                         var record = JsonSerializer.Deserialize<LogRecord>(json, DiagnosticsJson.Indented);
-                        if (record != null)
+                        if (record != null && DiagnosticsOptions.IsSupportedSchemaVersion(record.Schema))
                         {
                             result.Add(record);
                         }
@@ -492,7 +501,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                         // Skip a torn line (for example after a crash).
                     }
 
-                    if (record != null)
+                    if (record != null && DiagnosticsOptions.IsSupportedSchemaVersion(record.Schema))
                     {
                         yield return record;
                     }

@@ -35,7 +35,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                     {
                         var json = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
                         var record = JsonSerializer.Deserialize<LogRecord>(json, DiagnosticsJson.Indented);
-                        if (record != null)
+                        if (record != null && DiagnosticsOptions.IsSupportedSchemaVersion(record.Schema))
                         {
                             result.Add(record);
                         }
@@ -80,9 +80,15 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                 {
                     var record = JsonSerializer.Deserialize<FeedbackRecord>(json, DiagnosticsJson.Indented)
                                  ?? JsonSerializer.Deserialize<FeedbackRecord>(json, DiagnosticsJson.Compact);
-                    if (record != null)
+                    if (record != null && DiagnosticsOptions.IsSupportedSchemaVersion(record.Schema))
                     {
                         return new List<FeedbackRecord> { record };
+                    }
+
+                    if (record != null)
+                    {
+                        throw new InvalidDataException(
+                            $"Single feedback file '{singlePath}' has unsupported schema {record.Schema}; cannot build a digest from this archive.");
                     }
                 }
                 catch (Exception exception)
@@ -131,6 +137,13 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
             return null;
         }
 
+        private static bool IsSupported<T>(T item) => item switch
+        {
+            LogRecord log => DiagnosticsOptions.IsSupportedSchemaVersion(log.Schema),
+            FeedbackRecord feedback => DiagnosticsOptions.IsSupportedSchemaVersion(feedback.Schema),
+            _ => true
+        };
+
         private static async Task<List<T>> ReadJsonLinesAsync<T>(
             string path,
             CancellationToken cancellationToken)
@@ -169,7 +182,7 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
                     try
                     {
                         var item = JsonSerializer.Deserialize<T>(line, DiagnosticsJson.Compact);
-                        if (item != null)
+                        if (item != null && IsSupported(item))
                         {
                             result.Add(item);
                         }

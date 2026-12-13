@@ -24,6 +24,10 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
     {
         public const int CurrentSchemaVersion = 1;
 
+        /// <summary>Records with a higher (future) or invalid schema are skipped on read.</summary>
+        internal static bool IsSupportedSchemaVersion(int schema) =>
+            schema >= 1 && schema <= CurrentSchemaVersion;
+
         public bool Enabled { get; set; } = true;
 
         public PrivacyMode PrivacyMode { get; set; } = PrivacyMode.Diagnostic;

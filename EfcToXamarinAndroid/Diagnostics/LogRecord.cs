@@ -28,6 +28,9 @@ namespace EfcToXamarinAndroid.Core.Diagnostics
 
         public string? CorrelationId { get; set; }
 
+        /// <summary>Parent correlation id for nested scopes; null at the root.</summary>
+        public string? ParentCorrelationId { get; set; }
+
         /// <summary>Current route, for example "/settings".</summary>
         public string? Screen { get; set; }
 

@@ -36,7 +36,7 @@ namespace EfcToXamarinAndroid.Core.Services
                 _httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
         }
 
-        // NOTE: no IHttpClientFactory here — Microsoft.Extensions.Http assembly is not
+        // NOTE: no HttpClientFactory here — Microsoft.Extensions.Http assembly is not
         // bundled into the MAUI Release APK, and resolving it at startup crashed the
         // first Blazor render (black screen, 2026-12-12). Per-request headers below
         // give the same leak-freedom with a plain HttpClient.
